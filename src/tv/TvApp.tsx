@@ -73,10 +73,12 @@ function DrinkBar({ s, delayed, top }: { s: GameState; delayed?: boolean; top?: 
   if (!list.length) return null;
   const pub = toPublic(s).players;
   const teams = s.settings.teams;
+  // Onderkant vast (één rij staat op `top`); meer rijen groeien omhoog, zodat niets onder het scherm valt.
+  const rowBottom = (top ?? 828) + 88;
   return (
     <div
-      className={`drinkbar ${delayed ? 'reveal-sub' : ''}`}
-      style={top !== undefined ? { top } : undefined}
+      className={`drinkbar ${delayed ? 'reveal-sub' : ''} ${list.length > 3 ? 'compact' : ''}`}
+      style={{ top: 'auto', bottom: 1080 - rowBottom }}
       data-testid="tv-drank"
     >
       {list.map((d) => {
@@ -216,16 +218,35 @@ function SpectatorReactions({ s }: { s: GameState }) {
   );
 }
 
-function Bottombar({ ph, sub, frac, violet, room, lokaal }: { ph: string; sub: string; frac: number; violet?: boolean; room: Room; lokaal: boolean }) {
+function Bottombar({
+  ph,
+  sub,
+  frac,
+  violet,
+  room,
+  lokaal,
+  center,
+}: {
+  ph: string;
+  sub: string;
+  frac: number;
+  violet?: boolean;
+  room: Room;
+  lokaal: boolean;
+  /** Wacht op de host: tekst + noodknop in plaats van de tijdbalk (geen timer). */
+  center?: ReactNode;
+}) {
   return (
     <div className="bottombar">
       <div className="ph">
         {ph}
         <small>{sub}</small>
       </div>
-      <div className={`timer ${violet ? 'v' : ''}`}>
-        <i style={{ width: `${frac * 100}%`, transition: 'width .25s linear' }} />
-      </div>
+      {center ?? (
+        <div className={`timer ${violet ? 'v' : ''}`}>
+          <i style={{ width: `${frac * 100}%`, transition: 'width .25s linear' }} />
+        </div>
+      )}
       <div className="room">
         <div className="code">
           Instappen?<b>{room.code}</b>
@@ -912,7 +933,7 @@ function FlyToChip({ card, to, delay }: { card: Card; to: string; delay: number 
   );
 }
 
-function Reveal({ s, room, lokaal }: { s: GameState; room: Room; lokaal: boolean }) {
+function Reveal({ s, room, lokaal, acts }: { s: GameState; room: Room; lokaal: boolean; acts: HostActs }) {
   const r = s.reveal!;
   const p = nm(s, r.playerId)!;
   const song = r.song;
@@ -927,7 +948,7 @@ function Reveal({ s, room, lokaal }: { s: GameState; room: Room; lokaal: boolean
   const g = r.guesses;
   const gOk = g.filter((x) => x.correct).length;
   const bannerParts: string[] = [];
-  if (r.pending) bannerParts.push('Titel + artiest beslist zo wie de kaart krijgt');
+  if (r.pending) bannerParts.push(`${nm(s, s.hostId)?.name ?? 'De host'} beoordeelt zo titel + artiest`);
   else if (thief) bannerParts.push(`De kaart vliegt naar ${thief.name}`);
   else if (r.correct) bannerParts.push(`${p.name} heeft nu ${r.cardsAfter} kaarten`);
   else bannerParts.push(r.steals.length ? 'Niemand stal goed · de kaart gaat weg' : 'De kaart gaat weg');
@@ -1024,17 +1045,40 @@ function Reveal({ s, room, lokaal }: { s: GameState; room: Room; lokaal: boolean
       <div className="banner reveal-sub" style={s.settings.drinking && s.drinks?.length ? { top: 904, fontSize: 24 } : undefined}>
         {bannerParts.join(' · ')}
       </div>
-      <Bottombar ph="Onthulling" sub={`${song.artist} — ${song.title}`} frac={1} room={room} lokaal={lokaal} />
+      <Bottombar ph="Onthulling" sub={`${song.artist} — ${song.title}`} frac={1} room={room} lokaal={lokaal} center={waitProceed(s, acts)} />
     </>
   );
 }
 
-function ObjectionScreen({ s, room, lokaal }: { s: GameState; room: Room; lokaal: boolean }) {
+/** Noodknoppen van de tv (zelfde acties als de host op zijn telefoon). */
+interface HostActs {
+  judge: (ok: boolean, target?: string) => void;
+  confirm: () => void;
+  proceed: () => void;
+}
+
+/** Wacht op "Doorgaan" van de host (in de onderbalk, i.p.v. de tijdbalk); de tv heeft dezelfde knop als noodknop. */
+function waitProceed(s: GameState, acts: HostActs): ReactNode | undefined {
+  if (!s.waitProceed) return undefined;
+  const host = nm(s, s.hostId);
+  return (
+    <div className="waithost" data-testid="tv-wacht-doorgaan">
+      <span className="waittxt">
+        🍺 Slokken! Wachten tot <b>{host?.name ?? 'de host'}</b> doorgaat
+      </span>
+      <button className="btn-tv sec tvclick" onClick={acts.proceed} data-testid="tv-doorgaan">
+        Doorgaan (tv)
+      </button>
+    </div>
+  );
+}
+
+function ObjectionScreen({ s, room, lokaal, acts }: { s: GameState; room: Room; lokaal: boolean; acts: HostActs }) {
   const o = s.objection!;
   const r = s.reveal!;
   const p = nm(s, o.playerId)!;
   const ex = o.extra ? nm(s, o.extra.playerId) : null;
-  const fout = Object.values(o.votes).filter((v) => v === 'fout').length;
+  const host = nm(s, s.hostId);
   const card: Card = { songId: r.song.id, year: r.song.year, title: r.song.title, artist: r.song.artist };
   const res = o.result;
   const keep = o.mode === 'keep';
@@ -1046,7 +1090,7 @@ function ObjectionScreen({ s, room, lokaal }: { s: GameState; room: Room; lokaal
         <>
           {res.ok ? 'Goedgekeurd!' : 'Afgekeurd'}
           <br />
-          <span className="restext">{res.ok ? (res.awarded ? `+1 token voor ${p.name}` : `${p.name} zit al op Max 5`) : `${fout} bezwaren · geen token`}</span>
+          <span className="restext">{res.ok ? (res.awarded ? `+1 token voor ${p.name}` : `${p.name} zit al op Max 5`) : 'Titel + artiest fout · geen token'}</span>
         </>
       );
     } else {
@@ -1063,18 +1107,13 @@ function ObjectionScreen({ s, room, lokaal }: { s: GameState; room: Room; lokaal
     }
   }
   const okColor = res ? (keep ? r.correct || r.stolenBy : res.ok) : false;
-  const rowView = (label: string, row: { votes: Record<string, string>; eligible: string[]; needed: number }) => {
-    const f = Object.values(row.votes).filter((v) => v === 'fout').length;
-    return (
-      <div>
-        {label}Bezwaren: <span className="num" style={{ color: 'var(--rood)' }}>{f}</span> van {row.eligible.length}
-        <br />
-        <span className="restext small">
-          {row.needed} {row.needed === 1 ? 'bezwaar' : 'bezwaren'} nodig om het af te keuren
-        </span>
-      </div>
-    );
-  };
+  const rows = [
+    { id: o.playerId, name: p.name, verdict: o.verdict, target: undefined as string | undefined },
+    ...(o.extra && ex ? [{ id: ex.id, name: ex.name, verdict: o.extra.verdict, target: ex.id }] : []),
+  ];
+  const ready = rows.every((x) => x.verdict !== null);
+  // Veel slokken (2+ rijen pillen): inhoud iets hoger en kleiner, zodat niets overlapt.
+  const manySips = s.settings.drinking && (s.drinks ?? []).filter((d) => d.kind !== 'bak').length > 4;
   return (
     <>
       <div className="phase">
@@ -1085,35 +1124,87 @@ function ObjectionScreen({ s, room, lokaal }: { s: GameState; room: Room; lokaal
           Het was: “{r.song.title} — {r.song.artist}”
         </div>
       </div>
-      <div style={{ position: 'absolute', top: 470, left: 0, right: 0, display: 'flex', justifyContent: 'center', gap: 60, alignItems: 'center' }}>
+      <div
+        style={{
+          position: 'absolute',
+          top: manySips ? 360 : 440,
+          left: 0,
+          right: 0,
+          display: 'flex',
+          justifyContent: 'center',
+          gap: 60,
+          alignItems: 'center',
+          ...(manySips ? { transform: 'scale(.85)', transformOrigin: '50% 0' } : {}),
+        }}
+      >
         <TvCard c={card} cls={res ? (okColor ? 'good' : 'bad') : r.placeCorrect ? 'good' : ''} />
         {res ? (
-          <div style={{ fontSize: 56, fontWeight: 900, lineHeight: 1.3, color: okColor ? 'var(--mint)' : 'var(--rood)' }}>{resultText}</div>
+          <div style={{ fontSize: 56, fontWeight: 900, lineHeight: 1.3, color: okColor ? 'var(--mint)' : 'var(--rood)' }} data-testid="tv-oordeel-uitslag">
+            {resultText}
+          </div>
         ) : (
-          <div style={{ fontSize: 40, fontWeight: 800, lineHeight: 1.5, display: 'flex', flexDirection: 'column', gap: 18 }}>
-            {rowView(ex ? `${p.name} · ` : '', o)}
-            {o.extra && ex && rowView(`${ex.name} · `, o.extra)}
+          <div style={{ fontSize: 40, fontWeight: 800, lineHeight: 1.4, display: 'flex', flexDirection: 'column', gap: 16 }} data-testid="tv-oordeel">
+            <div>
+              Wachten op <span style={{ color: 'var(--amber)' }}>{host?.name ?? 'de host'}</span>
+              <br />
+              <span className="restext small">de host beoordeelt titel + artiest en bevestigt</span>
+            </div>
+            {rows.map((row) => (
+              <div key={row.id} className="tvjudge">
+                {rows.length > 1 && <b>{row.name}</b>}
+                <span className={`tvjv ${row.verdict === true ? 'ok' : row.verdict === false ? 'no' : ''}`}>
+                  {row.verdict === true ? '✓ Goed' : row.verdict === false ? '✕ Fout' : 'nog niet gekozen'}
+                </span>
+                <button className="btn-tv sec tvclick" onClick={() => acts.judge(true, row.target)} data-testid={`tv-goed${rows.length > 1 ? `-${row.name}` : ''}`}>
+                  Goed
+                </button>
+                <button className="btn-tv sec tvclick" onClick={() => acts.judge(false, row.target)} data-testid={`tv-fout${rows.length > 1 ? `-${row.name}` : ''}`}>
+                  Fout
+                </button>
+              </div>
+            ))}
+            <div>
+              <button className="btn-tv sec tvclick" onClick={acts.confirm} disabled={!ready} style={ready ? undefined : { opacity: 0.35 }} data-testid="tv-bevestigen">
+                Bevestigen (tv)
+              </button>
+            </div>
             <span className="restext small">
               {keep ? (
                 <>
-                  Geen bezwaar = <b style={{ color: 'var(--amber)' }}>{ex ? `${p.name} houdt de kaart` : `de kaart voor ${p.name}`}</b>
+                  Goed = <b style={{ color: 'var(--amber)' }}>{ex ? `${p.name} houdt de kaart` : `de kaart voor ${p.name}`}</b>
                 </>
               ) : (
                 <>
-                  Geen bezwaar = <b style={{ color: 'var(--amber)' }}>+1 token</b> voor {p.name}
+                  Goed = <b style={{ color: 'var(--amber)' }}>+1 token</b> voor {p.name}
                 </>
               )}
             </span>
           </div>
         )}
       </div>
-      {res && <DrinkBar s={s} top={800} />}
-      <Bottombar ph="Bezwaar?" sub={res ? 'uitslag' : 'alleen tikken als het fout was · 6 s'} frac={res ? 1 : fracLeft(s, 6000 * tempo(s))} room={room} lokaal={lokaal} />
+      <DrinkBar s={s} top={res ? 800 : 820} />
+      <Bottombar
+        ph="Titel + artiest"
+        sub={res ? (s.waitProceed ? 'wachten op “Doorgaan”' : 'uitslag') : `${host?.name ?? 'de host'} beslist · geen tijdslimiet`}
+        frac={1}
+        room={room}
+        lokaal={lokaal}
+        center={
+          waitProceed(s, acts) ??
+          (res ? undefined : (
+            <div className="waithost">
+              <span className="waittxt">
+                ⏳ Wachten op <b>{host?.name ?? 'de host'}</b> · geen tijdslimiet
+              </span>
+            </div>
+          ))
+        }
+      />
     </>
   );
 }
 
-function Standings({ s, room, lokaal, paused }: { s: GameState; room: Room; lokaal: boolean; paused?: boolean }) {
+function Standings({ s, room, lokaal, paused, acts }: { s: GameState; room: Room; lokaal: boolean; paused?: boolean; acts?: HostActs }) {
   const pub = toPublic(s).players;
   const rows = [...pub].sort((a, b) => b.cards.length - a.cards.length || b.tokens - a.tokens);
   const next = s.players[s.turnIndex];
@@ -1143,8 +1234,15 @@ function Standings({ s, room, lokaal, paused }: { s: GameState; room: Room; loka
       {!paused && <DrinkBar s={s} top={840} />}
       <Bottombar
         ph={paused ? 'Pauze' : 'Tussenstand'}
-        sub={paused ? 'de host gaat verder via het hostmenu' : `volgende beurt: ${next?.name} · 6 s`}
-        frac={paused ? 1 : fracLeft(s, 6000 * tempo(s))}
+        sub={
+          paused
+            ? 'de host gaat verder via het hostmenu'
+            : s.waitProceed
+              ? `volgende beurt: ${next?.name} · na “Doorgaan”`
+              : `volgende beurt: ${next?.name} · 6 s`
+        }
+        frac={paused || s.waitProceed ? 1 : fracLeft(s, 6000 * tempo(s))}
+        center={!paused && acts ? waitProceed(s, acts) : undefined}
         room={room}
         lokaal={lokaal}
       />
@@ -1565,6 +1663,7 @@ export default function TvApp() {
     );
   }
 
+  const acts: HostActs = { judge: g.judge, confirm: g.confirmJudge, proceed: g.proceed };
   const winnerFor = s.phase === 'winner' ? Date.now() - s.phaseStartedAt : 0;
   const overview = s.phase === 'winner' && winnerFor > 8000 * tempo(s);
   let screen: ReactNode;
@@ -1588,13 +1687,13 @@ export default function TvApp() {
       screen = <Stealing s={s} room={room} lokaal={lokaal} />;
       break;
     case 'reveal':
-      screen = <Reveal s={s} room={room} lokaal={lokaal} />;
+      screen = <Reveal s={s} room={room} lokaal={lokaal} acts={acts} />;
       break;
     case 'objection':
-      screen = s.objection && s.reveal ? <ObjectionScreen s={s} room={room} lokaal={lokaal} /> : null;
+      screen = s.objection && s.reveal ? <ObjectionScreen s={s} room={room} lokaal={lokaal} acts={acts} /> : null;
       break;
     case 'standings':
-      screen = <Standings s={s} room={room} lokaal={lokaal} />;
+      screen = <Standings s={s} room={room} lokaal={lokaal} acts={acts} />;
       break;
     case 'winner':
       screen = overview ? <Overview s={s} /> : <Winner s={s} />;

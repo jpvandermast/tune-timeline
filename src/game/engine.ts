@@ -12,7 +12,7 @@ import type {
   GuessResult,
   IntentBase,
   Level,
-  ObjectionRow,
+  Objection,
   Player,
   PlayerStats,
   Reaction,
@@ -98,6 +98,7 @@ export function createGame(opts: {
     dealInfo: null,
     notice: null,
     objection: null,
+    waitProceed: false,
     lastBuy: null,
     pausedRemaining: null,
     songsPlayed: 0,
@@ -118,6 +119,20 @@ export function migrate(s: GameState): GameState {
   const out = { ...d, ...s, settings: { ...DEFAULT_SETTINGS, ...s.settings }, drinks: s.drinks ?? [] } as GameState;
   out.players = out.players.map((p) => ({ ...p, stats: { ...newStats(), ...p.stats } }));
   if (out.turn) out.turn = { ...newTurn(out.turn.playerId), ...out.turn };
+  out.waitProceed = Boolean(s.waitProceed);
+  if (out.objection && !('verdict' in out.objection)) {
+    // Oud stem-bezwaar (van vóór ronde 01): omzetten naar een open host-oordeel.
+    const o = out.objection as Objection;
+    out.objection = {
+      playerId: o.playerId,
+      open: o.open,
+      verdict: null,
+      result: o.result,
+      mode: o.mode,
+      extra: o.extra ? { playerId: o.extra.playerId, verdict: null, ok: o.extra.ok ?? null } : null,
+    };
+    if (out.objection.open) out.deadline = null;
+  }
   return out;
 }
 
@@ -173,6 +188,16 @@ export function apply(prev: GameState, event: GameEvent): ApplyResult {
         break;
       case 'systemPause':
         systemPause(s, event.on, fx);
+        break;
+      // Noodknoppen op de tv-pagina: zelfde als de host.
+      case 'tvJudge':
+        if (!s.paused) judge(s, event.ok, event.target);
+        break;
+      case 'tvConfirmJudge':
+        if (!s.paused) confirmJudge(s, null, fx);
+        break;
+      case 'tvProceed':
+        if (!s.paused) proceed(s, null, fx);
         break;
     }
   }
@@ -336,7 +361,6 @@ function presence(s: GameState, onlineIds: string[], fx: Effect[]) {
   for (const sp of s.spectators) sp.online = onlineIds.includes(sp.id);
   if (s.paused) return;
   if (s.phase === 'stealing') maybeCloseSteal(s, fx);
-  if (s.phase === 'objection' && s.objection?.open) maybeCloseObjection(s, fx);
   // Afwezige speler is terug: gewone beurtstart.
   if (s.phase === 'turnStart' && s.turn?.waiting && byId(s, s.turn.playerId)?.online) {
     s.turn.waiting = false;
@@ -444,8 +468,18 @@ function handleIntent(s: GameState, e: GameEvent & IntentBase, p: Player, fx: Ef
         maybeCloseSteal(s, fx);
       }
       break;
-    case 'objection':
-      objectionVote(s, p, e.verdict, e.target, fx);
+    // ---- alleen de host: titel + artiest beoordelen en doorgaan ----
+    case 'judge':
+      if (!isHost) notHost(s, p, fx);
+      else judge(s, Boolean(e.ok), typeof e.target === 'string' ? e.target : undefined);
+      break;
+    case 'confirmJudge':
+      if (!isHost) notHost(s, p, fx);
+      else confirmJudge(s, p, fx);
+      break;
+    case 'proceed':
+      if (!isHost) notHost(s, p, fx);
+      else proceed(s, p, fx);
       break;
     case 'guess':
       if (!isActive) guess(s, p.id, e.slot, fx);
@@ -530,6 +564,20 @@ function setPhase(s: GameState, phase: GameState['phase'], durationMs: number | 
   s.phase = phase;
   s.phaseStartedAt = s.now;
   s.deadline = durationMs === null ? null : s.now + scaled(s, durationMs);
+  s.waitProceed = false;
+}
+
+/** Drankspel aan en er staan slokken op het scherm (drinken, uitdelen, iedereen). */
+export function hasSips(s: GameState): boolean {
+  return Boolean(s.settings.drinking) && (s.drinks ?? []).some((d) => d.kind !== 'bak');
+}
+
+/** Slokken? Dan wacht het scherm zonder timer op "Doorgaan" van de host. Anders de gewone timer. */
+function holdOrTimer(s: GameState, phase: GameState['phase'], ms: number) {
+  if (hasSips(s)) {
+    setPhase(s, phase, null);
+    s.waitProceed = true;
+  } else setPhase(s, phase, ms);
 }
 
 function placeMs(s: GameState) {
@@ -573,8 +621,8 @@ function tick(s: GameState, fx: Effect[]) {
       afterReveal(s, fx);
       break;
     case 'objection':
-      if (s.objection?.open) closeObjection(s, fx);
-      else endTurn(s, fx);
+      // Een open oordeel heeft geen deadline: het wacht op Bevestigen van de host.
+      if (!s.objection?.open) endTurn(s, fx);
       break;
     case 'standings':
       beginTurn(s, fx);
@@ -583,18 +631,20 @@ function tick(s: GameState, fx: Effect[]) {
 }
 
 function resume(s: GameState, fx: Effect[]) {
+  const hold = s.waitProceed;
   const durations: Partial<Record<GameState['phase'], number | null>> = {
     deal: TIMES.deal,
     turnStart: s.turn?.waiting ? TIMES.absent : TIMES.turnStart,
     stealing: TIMES.steal,
-    reveal: TIMES.reveal,
-    objection: s.objection?.open ? TIMES.objection : TIMES.objectionResult,
-    standings: TIMES.standings,
+    reveal: hold ? null : TIMES.reveal,
+    objection: s.objection?.open || hold ? null : TIMES.objectionResult,
+    standings: hold ? null : TIMES.standings,
     placing: placeMs(s),
   };
   if (!(s.phase in durations) || s.paused) return;
   const slot = s.turn?.slot ?? null;
   setPhase(s, s.phase, durations[s.phase] ?? null);
+  s.waitProceed = hold; // wachten op "Doorgaan" blijft na herladen van de tv
   if ((s.phase === 'placing' || s.phase === 'stealing') && s.turn?.song) {
     s.turn.playing = s.phase === 'stealing';
     s.turn.slot = slot;
@@ -1024,103 +1074,87 @@ function resolvePro(s: GameState, t: Turn, p: Player, song: Song, years: number[
   revealFx(s, fx, null);
 }
 
-// ---------------- bezwaar en verdienen (CONCEPT 2.7) ----------------
+// ---------------- titel + artiest: oordeel van de host (ronde 01, vervangt CONCEPT 2.7-stemmen) ----------------
 
-function row(s: GameState, playerId: string): ObjectionRow {
-  const eligible = s.players.filter((x) => x.id !== playerId && x.online).map((x) => x.id);
-  return { playerId, eligible, votes: {}, needed: Math.ceil(eligible.length / 2), ok: null };
+function openObjection(s: GameState, playerId: string, mode: Objection['mode'], extraId: string | null) {
+  s.objection = {
+    playerId,
+    open: true,
+    verdict: null,
+    result: null,
+    mode,
+    extra: extraId ? { playerId: extraId, verdict: null, ok: null } : null,
+  };
+  // Geen timer: het scherm wacht tot de host Goed/Fout kiest en bevestigt.
+  setPhase(s, 'objection', null);
 }
 
 function afterReveal(s: GameState, fx: Effect[]) {
   fx.push({ type: 'volume', level: 1 });
   const r = s.reveal;
-  if (r && r.level !== 'original') {
-    if (!r.pending) {
-      endTurn(s, fx);
-      return;
-    }
+  if (r && r.level !== 'original' && r.pending) {
     // Twee rijen als de actieve speler goed lag én er een goede steler is (CONCEPT 2.8).
     const activeOk = r.placeCorrect && (r.yearCorrect ?? true);
-    const main = row(s, activeOk ? r.playerId : r.candidate!);
-    const extra = activeOk && r.candidate ? row(s, r.candidate) : null;
-    s.objection = {
-      playerId: main.playerId,
-      open: true,
-      eligible: main.eligible,
-      votes: {},
-      needed: main.needed,
-      result: null,
-      mode: 'keep',
-      extra,
-    };
-    setPhase(s, 'objection', TIMES.objection);
-    maybeCloseObjection(s, fx);
+    openObjection(s, activeOk ? r.playerId : r.candidate!, 'keep', activeOk && r.candidate ? r.candidate : null);
     return;
   }
-  if (r?.claim) {
-    const main = row(s, r.playerId);
-    s.objection = {
-      playerId: main.playerId,
-      open: true,
-      eligible: main.eligible,
-      votes: {},
-      needed: main.needed,
-      result: null,
-      mode: 'earn',
-      extra: null,
-    };
-    setPhase(s, 'objection', TIMES.objection);
-    if (main.eligible.length === 0) closeObjection(s, fx);
+  if (r?.level === 'original' && r.claim) {
+    openObjection(s, r.playerId, 'earn', null);
+    return;
+  }
+  if (hasSips(s)) {
+    // Slokken op het scherm: blijven staan tot de host "Doorgaan" tikt.
+    s.deadline = null;
+    s.waitProceed = true;
     return;
   }
   endTurn(s, fx);
 }
 
-function objectionVote(s: GameState, p: Player, verdict: 'fout' | 'klopt', target: string | undefined, fx: Effect[]) {
+function notHost(s: GameState, p: Player, fx: Effect[]) {
+  const host = byId(s, s.hostId);
+  reply(fx, p.id, `Dat beslist ${host?.name ?? 'de host'} (de host).`);
+}
+
+/** Host kiest Goed of Fout (mag wisselen tot Bevestigen). */
+function judge(s: GameState, ok: boolean, target: string | undefined) {
   const o = s.objection;
-  if (!o || s.phase !== 'objection' || !o.open) {
-    if (o && o.playerId !== p.id) reply(fx, p.id, 'Te laat, het bezwaar is al gesloten.');
+  if (!o || s.phase !== 'objection' || !o.open) return;
+  if (o.extra && target === o.extra.playerId) o.extra.verdict = ok;
+  else if (!target || target === o.playerId) o.verdict = ok;
+}
+
+/** Host bevestigt het oordeel; pas dan telt het. */
+function confirmJudge(s: GameState, host: Player | null, fx: Effect[]) {
+  const o = s.objection;
+  if (!o || s.phase !== 'objection' || !o.open) return;
+  if (o.verdict === null || (o.extra && o.extra.verdict === null)) {
+    if (host) reply(fx, host.id, 'Kies eerst Goed of Fout.');
     return;
   }
-  const v = verdict === 'fout' ? 'fout' : 'klopt';
-  if (o.extra && target === o.extra.playerId) {
-    if (!o.extra.eligible.includes(p.id) || o.extra.votes[p.id]) return;
-    o.extra.votes[p.id] = v;
-  } else {
-    if (!o.eligible.includes(p.id) || o.votes[p.id]) return;
-    o.votes[p.id] = v;
-  }
-  maybeCloseObjection(s, fx);
+  closeObjection(s, fx);
 }
 
-const fouts = (votes: Record<string, string>) => Object.values(votes).filter((v) => v === 'fout').length;
-
-/** Is een rij beslist: genoeg "Fout!" of iedereen (online) heeft getikt. */
-function rowDone(s: GameState, r: { eligible: string[]; votes: Record<string, string>; needed: number }): boolean {
-  if (fouts(r.votes) >= r.needed && r.needed > 0) return true;
-  return r.eligible.filter((id) => !r.votes[id] && byId(s, id)?.online).length === 0;
-}
-
-function maybeCloseObjection(s: GameState, fx: Effect[]) {
-  const o = s.objection;
-  if (!o?.open) return;
-  if (rowDone(s, o) && (!o.extra || rowDone(s, o.extra))) closeObjection(s, fx);
-}
-
-/** Goed tenzij minstens de helft (naar boven afgerond) van de andere online spelers "Fout!" tikt. */
-export function claimApproved(foutVotes: number, needed: number): boolean {
-  return needed === 0 || foutVotes < needed;
+/** Host tikt "Doorgaan": verder naar de volgende beurt of de volgende ronde. */
+function proceed(s: GameState, host: Player | null, fx: Effect[]) {
+  if (!s.waitProceed) return;
+  if (s.phase === 'standings') {
+    beginTurn(s, fx);
+  } else if (s.phase === 'reveal' || (s.phase === 'objection' && !s.objection?.open)) {
+    endTurn(s, fx);
+  } else return;
+  if (host) fx.push({ type: 'sound', sound: 'softtick' });
 }
 
 function closeObjection(s: GameState, fx: Effect[]) {
   const o = s.objection!;
-  const ok = claimApproved(fouts(o.votes), o.needed);
+  const ok = Boolean(o.verdict);
   o.open = false;
   if (o.mode === 'keep') {
-    if (o.extra) o.extra.ok = claimApproved(fouts(o.extra.votes), o.extra.needed);
+    if (o.extra) o.extra.ok = Boolean(o.extra.verdict);
     o.result = { ok, awarded: false, maxed: false };
     settlePro(s, fx);
-    setPhase(s, 'objection', TIMES.objectionResult);
+    holdOrTimer(s, 'objection', TIMES.objectionResult);
     return;
   }
   const p = byId(s, o.playerId);
@@ -1136,7 +1170,8 @@ function closeObjection(s: GameState, fx: Effect[]) {
   }
   o.result = { ok, awarded, maxed };
   if (s.settings.drinking && p) {
-    s.drinks = (s.drinks ?? []).filter((d) => d.kind === 'give' && !d.targetId);
+    // De slokken van de onthulling blijven staan; het oordeel komt erbij.
+    s.drinks = s.drinks ?? [];
     if (ok && s.reveal?.correct) {
       addDrink(s, 'give', p.id, 2, 'Perfecte beurt! Deel uit');
       fx.push({ type: 'sound', sound: 'cheers', delayMs: 250 });
@@ -1145,11 +1180,10 @@ function closeObjection(s: GameState, fx: Effect[]) {
       fx.push({ type: 'sound', sound: 'cheers', delayMs: 250 });
     }
   }
-  const hasOpenGive = s.settings.drinking && s.drinks.some((d) => d.kind === 'give' && !d.targetId);
-  setPhase(s, 'objection', hasOpenGive ? Math.max(TIMES.objectionResult, 4500) : TIMES.objectionResult);
+  holdOrTimer(s, 'objection', TIMES.objectionResult);
 }
 
-/** Pro/Expert: het bezwaar is gesloten; nu pas gaat de kaart naar iemand (of weg). */
+/** Pro/Expert: de host heeft bevestigd; nu pas gaat de kaart naar iemand (of weg). */
 function settlePro(s: GameState, fx: Effect[]) {
   const o = s.objection!;
   const r = s.reveal!;
@@ -1240,7 +1274,7 @@ function endTurn(s: GameState, fx: Effect[]) {
     s.round += 1;
     s.turn = null;
     applyStandingsDrinks(s, fx);
-    setPhase(s, 'standings', TIMES.standings);
+    holdOrTimer(s, 'standings', TIMES.standings);
   } else {
     beginTurn(s, fx);
   }
@@ -1418,7 +1452,7 @@ function flipClaim(s: GameState, host: Player, fx: Effect[]) {
     if (!maxed) p.tokens = addTokens(p.tokens, 1);
     o.result = { ok: true, awarded: !maxed, maxed };
   }
-  s.deadline = s.now + scaled(s, TIMES.objectionResult);
+  if (!s.waitProceed) s.deadline = s.now + scaled(s, TIMES.objectionResult);
 }
 
 function removePlayer(s: GameState, host: Player, target: string, fx: Effect[]) {
@@ -1442,10 +1476,6 @@ function removePlayer(s: GameState, host: Player, target: string, fx: Effect[]) 
     s.turn.stealEligible = s.turn.stealEligible.filter((x) => x !== target);
     delete s.turn.guesses[target];
   }
-  if (s.objection) {
-    s.objection.eligible = s.objection.eligible.filter((x) => x !== target);
-    if (s.objection.extra) s.objection.extra.eligible = s.objection.extra.eligible.filter((x) => x !== target);
-  }
   s.reclaims = s.reclaims.filter((r) => r.target !== target);
   const name = s.players[idx].name;
   s.players.splice(idx, 1);
@@ -1457,7 +1487,6 @@ function removePlayer(s: GameState, host: Player, target: string, fx: Effect[]) 
   s.startIndex %= n;
   s.notice = { kind: 'info', text: `${name} is uit het spel gehaald`, until: s.now + 3000 };
   if (s.phase === 'stealing') maybeCloseSteal(s, fx);
-  if (s.phase === 'objection') maybeCloseObjection(s, fx);
 }
 
 function toLobby(s: GameState, fx: Effect[]) {
@@ -1468,6 +1497,7 @@ function toLobby(s: GameState, fx: Effect[]) {
   s.reveal = null;
   s.winnerId = null;
   s.objection = null;
+  s.waitProceed = false;
   s.lastBuy = null;
   s.paused = false;
   s.pausedBy = null;

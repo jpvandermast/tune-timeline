@@ -302,7 +302,7 @@ test('Spotify weg: 3 pogingen, terugvaloptie Spotify-app; verlopen inlog pauzeer
   await context.close();
 });
 
-test('Expert: jaarwiel, "GOED GELEGD", bezwaar beslist over de kaart; Pro in de lobby', async ({ browser }) => {
+test('Expert: jaarwiel, "GOED GELEGD", oordeel van de host beslist over de kaart; Pro in de lobby', async ({ browser }) => {
   const context = await browser.newContext();
   const tv = await openTv(context);
   const names = ['Josse', 'Daan', 'Mila'];
@@ -353,12 +353,13 @@ test('Expert: jaarwiel, "GOED GELEGD", bezwaar beslist over de kaart; Pro in de 
   await tv.waitForTimeout(800);
   await tv.screenshot({ path: `${SHOTS}/tv-p3-13-expert-goed-gelegd.png` });
   await expect(tv.locator('[data-phase="objection"]')).toBeVisible({ timeout: 8000 });
-  await expect(others[0].getByTestId('bezwaar')).toBeVisible();
-  await tv.screenshot({ path: `${SHOTS}/tv-p3-14-expert-bezwaar.png` });
-  for (const o of others) await o.getByTestId('klopt').click();
+  await expect(host.getByTestId('oordeel')).toBeVisible();
+  await tv.screenshot({ path: `${SHOTS}/tv-p3-14-expert-oordeel.png` });
+  await host.getByTestId('goed').click();
+  await host.getByTestId('bevestigen').click();
   await expect(tv.getByText(/houdt de kaart/)).toBeVisible({ timeout: 5000 });
   await tv.screenshot({ path: `${SHOTS}/tv-p3-15-expert-uitslag.png` });
-  await expect(active.getByTestId('bezwaar-uitslag')).toContainText('De kaart is voor jou!');
+  await expect(active.getByTestId('oordeel-uitslag')).toContainText('De kaart is voor jou!');
   await context.close();
 });
 

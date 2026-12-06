@@ -73,7 +73,10 @@ export interface PublicState {
   reactions: ReactionMsg[];
   /** "Ik speelde al": nieuwe telefoon → speler (zonder geheim). */
   reclaims: { id: string; target: string }[];
+  /** Titel + artiest: oordeel van de host (alleen in de fase 'objection'). */
   objection: Objection | null;
+  /** Er zijn slokken: wacht (zonder timer) tot de host "Doorgaan" tikt. */
+  waitProceed: boolean;
   lastBuy: GameState['lastBuy'];
   /** Voor het hostmenu: kan de uitslag nog omgedraaid worden? */
   canFlipVerdict: boolean;
@@ -139,6 +142,7 @@ export function toPublic(s: GameState): PublicState {
     reactions: s.reactions,
     reclaims: s.reclaims.map((r) => ({ id: r.id, target: r.target })),
     objection: s.phase === 'objection' ? s.objection : null,
+    waitProceed: Boolean(s.waitProceed),
     lastBuy: s.phase === 'turnStart' ? s.lastBuy : null,
     canFlipVerdict:
       !!r &&

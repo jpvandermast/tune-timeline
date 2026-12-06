@@ -335,7 +335,7 @@ describe('Pro en Expert (CONCEPT 2.8)', () => {
     sim.intent(active, 'claim', { on: false });
     expect(sim.state.turn!.claim).toBe(true);
   });
-  it('Pro: goede plek + geen bezwaar = kaart, maar geen token verdienen', () => {
+  it('Pro: goede plek + host Goed = kaart, maar geen token verdienen', () => {
     const { sim, active, others } = placing(3, 'pro');
     const tokens = P(sim, active).tokens;
     sim.intent(active, 'pickSlot', { slot: 1 });
@@ -345,8 +345,12 @@ describe('Pro en Expert (CONCEPT 2.8)', () => {
     expect(P(sim, active).cards).toHaveLength(4); // nog niet
     sim.advance(5000);
     expect(sim.state.phase).toBe('objection');
-    expect(sim.state.objection).toMatchObject({ mode: 'keep', playerId: active, extra: null });
-    for (const id of others) sim.intent(id, 'objection', { verdict: 'klopt' });
+    expect(sim.state.objection).toMatchObject({ mode: 'keep', playerId: active, extra: null, open: true });
+    expect(sim.state.deadline).toBeNull();
+    sim.advance(60_000); // geen timer: wacht op de host
+    expect(P(sim, active).cards).toHaveLength(4);
+    sim.intent('p0', 'judge', { ok: true });
+    sim.intent('p0', 'confirmJudge');
     expect(sim.state.objection!.result!.ok).toBe(true);
     expect(P(sim, active).cards).toHaveLength(5);
     expect(P(sim, active).tokens).toBe(tokens);
@@ -358,12 +362,13 @@ describe('Pro en Expert (CONCEPT 2.8)', () => {
     sim.intent(active, 'lock');
     for (const id of others) sim.intent(id, 'pass');
     sim.advance(5000);
-    for (const id of others) sim.intent(id, 'objection', { verdict: 'fout' });
+    sim.intent('p0', 'judge', { ok: false });
+    sim.intent('p0', 'confirmJudge');
     expect(sim.state.objection!.result!.ok).toBe(false);
     expect(P(sim, active).cards).toHaveLength(4);
     expect(sim.state.discard.some((x) => x.id === 'raadsel')).toBe(true);
   });
-  it('Pro: steler mag op de plek van de actieve speler; twee bezwaar-rijen; titel actieve speler fout → steler wint, token terug', () => {
+  it('Pro: steler mag op de plek van de actieve speler; twee rijen, één Bevestigen; titel actieve speler fout → steler wint, token terug', () => {
     const { sim, active, others } = placing(4, 'pro');
     sim.intent(active, 'pickSlot', { slot: 1 });
     sim.intent(active, 'lock');
@@ -377,11 +382,16 @@ describe('Pro en Expert (CONCEPT 2.8)', () => {
     const o = sim.state.objection!;
     expect(o.playerId).toBe(active);
     expect(o.extra?.playerId).toBe(others[0]);
-    // actieve speler afgekeurd (2 van 3 nodig), steler goedgekeurd
-    sim.intent(others[1], 'objection', { verdict: 'fout' });
-    sim.intent(others[2], 'objection', { verdict: 'fout' });
-    for (const id of [active, others[1], others[2]]) sim.intent(id, 'objection', { verdict: 'klopt', target: others[0] });
+    // host: actieve speler Fout, steler Goed; pas na beide keuzes kan hij bevestigen
+    sim.intent('p0', 'judge', { ok: false });
+    const early = sim.intent('p0', 'confirmJudge');
+    expect(replies(early)[0]).toMatch(/Kies eerst/);
+    expect(sim.state.objection!.open).toBe(true);
+    sim.intent('p0', 'judge', { ok: true, target: others[0] });
+    expect(sim.state.objection!.extra!.verdict).toBe(true);
+    sim.intent('p0', 'confirmJudge');
     expect(sim.state.objection!.open).toBe(false);
+    expect(sim.state.objection!.extra!.ok).toBe(true);
     expect(P(sim, others[0]).cards.some((c) => c.songId === 'raadsel')).toBe(true);
     expect(P(sim, others[0]).tokens).toBe(t0); // gelukte steal kost geen token
     expect(sim.state.reveal!.stolenBy).toBe(others[0]);
@@ -394,7 +404,9 @@ describe('Pro en Expert (CONCEPT 2.8)', () => {
     sim.intent(others[0], 'steal', { slot: 1 });
     sim.intent(others[1], 'pass');
     sim.advance(5000);
-    sim.advance(6000); // niemand tikt: alles goedgekeurd
+    sim.intent('p0', 'judge', { ok: true });
+    sim.intent('p0', 'judge', { ok: true, target: others[0] });
+    sim.intent('p0', 'confirmJudge');
     expect(P(sim, active).cards.some((c) => c.songId === 'raadsel')).toBe(true);
     expect(P(sim, others[0]).tokens).toBe(t0 - 1);
     expect(sim.state.reveal!.steals[0].outcome).toBe('lost');
@@ -423,7 +435,7 @@ describe('Pro en Expert (CONCEPT 2.8)', () => {
     expect(sim.state.phase).not.toBe('objection');
     expect(P(sim, active).cards).toHaveLength(4);
   });
-  it('Expert: plek + exact jaar + geen bezwaar = kaart', () => {
+  it('Expert: plek + exact jaar + host Goed = kaart', () => {
     const { sim, active, others } = placing(3, 'expert');
     sim.intent(active, 'pickSlot', { slot: 1 });
     sim.intent(active, 'yearPick', { year: 1979 });
@@ -431,7 +443,8 @@ describe('Pro en Expert (CONCEPT 2.8)', () => {
     for (const id of others) sim.intent(id, 'pass');
     expect(sim.state.reveal).toMatchObject({ yearCorrect: true, pending: true });
     sim.advance(5000);
-    sim.advance(6000);
+    sim.intent('p0', 'judge', { ok: true });
+    sim.intent('p0', 'confirmJudge');
     expect(P(sim, active).cards.some((c) => c.songId === 'raadsel')).toBe(true);
   });
   it('Expert: stelen vraagt ook een jaar; steler met goed jaar kan winnen', () => {
@@ -447,7 +460,8 @@ describe('Pro en Expert (CONCEPT 2.8)', () => {
     sim.advance(5000);
     expect(sim.state.objection!.playerId).toBe(others[0]);
     expect(sim.state.objection!.extra).toBeNull();
-    sim.advance(6000);
+    sim.intent('p0', 'judge', { ok: true });
+    sim.intent('p0', 'confirmJudge');
     expect(sim.state.reveal!.stolenBy).toBe(others[0]);
   });
   it('Pro/Expert: titel + artiest omdraaien via het hostmenu kan niet (uitslag omdraaien wel)', () => {
@@ -457,7 +471,8 @@ describe('Pro en Expert (CONCEPT 2.8)', () => {
     for (const id of others) sim.intent(id, 'pass');
     expect(toPublic(sim.state).canFlipVerdict).toBe(false); // nog pending
     sim.advance(5000);
-    sim.advance(6000);
+    sim.intent('p0', 'judge', { ok: true });
+    sim.intent('p0', 'confirmJudge');
     expect(toPublic(sim.state).canFlipClaim).toBe(false);
     expect(toPublic(sim.state).canFlipVerdict).toBe(true);
     sim.intent('p0', 'flipVerdict');

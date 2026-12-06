@@ -96,7 +96,9 @@ describe('Teams & Drankspel', () => {
     expect(s.phase).toBe('reveal');
     s = apply(s, { type: 'tick', now: s.deadline! + 1 }).state; // objection
     expect(s.phase).toBe('objection');
-    s = intent(s, other.id, other.secret, { type: 'objection', verdict: 'klopt' });
+    // Alleen de host (p1) beoordeelt titel + artiest.
+    s = intent(s, 'p1', 'sec1', { type: 'judge', ok: true });
+    s = intent(s, 'p1', 'sec1', { type: 'confirmJudge' });
 
     const give = s.drinks.find((d) => d.kind === 'give' && d.playerId === active.id);
     expect(give).toBeDefined();
@@ -116,7 +118,9 @@ describe('Teams & Drankspel', () => {
       title: `T${i}`,
       artist: `A${i}`,
     }));
-    const endRes = apply(winState, { type: 'tick', now: winState.deadline! + 1 }).state;
+    // Slokken op het scherm: wacht op "Doorgaan" van de host, daarna pas de winnaar.
+    expect(winState.waitProceed).toBe(true);
+    const endRes = apply(winState, { type: 'proceed', playerId: 'p1', secret: 'sec1', actionId: 'win-door', now: winState.now + 100 } as GameEvent).state;
     expect(endRes.phase).toBe('winner');
     expect(endRes.drinks.some((d) => d.kind === 'bak' && d.playerId === other.id)).toBe(true);
     expect(awards(endRes).some((a) => a.title === 'Dorstigste speler')).toBe(true);

@@ -28,7 +28,7 @@ export type Phase =
   | 'placing' // nummer speelt, actieve speler kiest een plek
   | 'stealing' // steelvenster (10 s) na het vastzetten
   | 'reveal' // kaart draait om
-  | 'objection' // bezwaar tegen titel + artiest (6 s)
+  | 'objection' // de host beoordeelt titel + artiest (wacht op Bevestigen)
   | 'standings' // tussenstand na een ronde
   | 'winner';
 
@@ -156,21 +156,22 @@ export interface GuessResult {
   correct: boolean;
 }
 
-/** Eén rij in het bezwaar (Pro/Expert kan er twee hebben: actieve speler en steler). */
+/** Tweede rij in het oordeel (Pro/Expert: de winnende steler naast de actieve speler). */
 export interface ObjectionRow {
   playerId: string;
-  eligible: string[];
-  votes: Record<string, 'fout' | 'klopt'>;
-  needed: number;
+  /** Keuze van de host vóór Bevestigen: true = Goed, false = Fout, null = nog niets. */
+  verdict: boolean | null;
+  /** Na Bevestigen: het oordeel. */
   ok: boolean | null;
 }
 
+/** Oordeel over titel + artiest. Alleen de host (of de tv als noodknop) beslist. */
 export interface Objection {
   playerId: string;
+  /** Wacht nog op Bevestigen van de host. */
   open: boolean;
-  eligible: string[];
-  votes: Record<string, 'fout' | 'klopt'>;
-  needed: number;
+  /** Keuze van de host voor de hoofdrij (true = Goed, false = Fout). */
+  verdict: boolean | null;
   result: { ok: boolean; awarded: boolean; maxed: boolean } | null;
   /** 'earn' = Original (+1 token), 'keep' = Pro/Expert (beslist over de kaart). */
   mode: 'earn' | 'keep';
@@ -189,9 +190,9 @@ export interface Reveal {
   /** Expert: gekozen jaar en of het exact klopt. */
   yearGuess: number | null;
   yearCorrect: boolean | null;
-  /** Pro/Expert: het bezwaar moet nog beslissen. */
+  /** Pro/Expert: het oordeel over titel + artiest moet nog beslissen. */
   pending: boolean;
-  /** Pro/Expert: steler die de kaart kan winnen als het bezwaar meevalt. */
+  /** Pro/Expert: steler die de kaart kan winnen als het oordeel meevalt. */
   candidate: string | null;
   level: Level;
   /** Buren waar het nummer had moeten liggen (null = rand). */
@@ -252,6 +253,8 @@ export interface GameState {
   dealInfo: { playerId: string; year: number } | null;
   notice: Notice | null;
   objection: Objection | null;
+  /** Er zijn slokken: het scherm wacht (zonder timer) tot de host "Doorgaan" tikt. */
+  waitProceed: boolean;
   lastBuy: { playerId: string; card: Card } | null;
   /** Resterende tijd van de fase tijdens een pauze. */
   pausedRemaining: number | null;
@@ -308,7 +311,12 @@ export type GameEvent =
   | (IntentBase & { type: 'yearPick'; year: number })
   | (IntentBase & { type: 'steal'; slot: number; year?: number })
   | (IntentBase & { type: 'pass' })
-  | (IntentBase & { type: 'objection'; verdict: 'fout' | 'klopt'; target?: string })
+  /** Host: Goed/Fout kiezen voor titel + artiest (target = steler-rij in Pro/Expert). */
+  | (IntentBase & { type: 'judge'; ok: boolean; target?: string })
+  /** Host: het gekozen oordeel bevestigen. */
+  | (IntentBase & { type: 'confirmJudge' })
+  /** Host: verder na de slokken. */
+  | (IntentBase & { type: 'proceed' })
   | (IntentBase & { type: 'guess'; slot: number | null })
   | (IntentBase & { type: 'react'; emoji: string })
   | (IntentBase & { type: 'reclaim'; target: string })
@@ -329,6 +337,10 @@ export type GameEvent =
   /** Alleen van de tv zelf (muis op de tv-pc), nooit van een telefoon. */
   | (Base & { type: 'tvUnderstood' })
   | (Base & { type: 'tvConfirmReclaim'; requester: string; ok: boolean })
+  /** Noodknoppen op de tv (zelfde als de host). */
+  | (Base & { type: 'tvJudge'; ok: boolean; target?: string })
+  | (Base & { type: 'tvConfirmJudge' })
+  | (Base & { type: 'tvProceed' })
   /** Spotify weg / weer terug: de tv pauzeert het spel zelf. */
   | (Base & { type: 'systemPause'; on: boolean });
 

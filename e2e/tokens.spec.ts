@@ -1,4 +1,4 @@
-// Fase 2: 4 spelers. Kopen, claimen, stelen (goed + fout), passen, bezwaar, overslaan, pauze.
+// Fase 2: 4 spelers. Kopen, claimen, stelen (goed + fout), passen, oordeel van de host, overslaan, pauze.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
@@ -37,7 +37,7 @@ async function join(context: BrowserContext, tv: Page, name: string) {
   return ph;
 }
 
-test('4 spelers: kopen, claimen, stelen, passen, bezwaar, overslaan en pauze', async ({ browser }) => {
+test('4 spelers: kopen, claimen, stelen, passen, oordeel host, overslaan en pauze', async ({ browser }) => {
   const context = await browser.newContext();
   const tv = await context.newPage();
   await tv.setViewportSize({ width: 1920, height: 1080 });
@@ -125,16 +125,22 @@ test('4 spelers: kopen, claimen, stelen, passen, bezwaar, overslaan en pauze', a
   await thief.screenshot({ path: `${SHOTS}/phone-24-gestolen.png` });
   expect(st.players.find((p) => p.id === others[0].id)!.cards).toHaveLength(2);
 
-  // ---- Bezwaar: 2 van de 3 tikken "Fout!" → afgekeurd ----
+  // ---- Titel + artiest: alleen de host (Josse) beoordeelt; Fout + Bevestigen → afgekeurd ----
   await expect(tv.locator('[data-phase="objection"]')).toBeVisible({ timeout: 8000 });
-  await expect(passer.getByTestId('bezwaar')).toBeVisible();
-  await tv.screenshot({ path: `${SHOTS}/tv-24-bezwaar.png` });
-  await passer.screenshot({ path: `${SHOTS}/phone-25-bezwaar.png` });
-  await passer.getByTestId('fout').click();
-  await loser.getByTestId('fout').click();
+  const hostPhone = phones[0];
+  const nonHost = phones[1];
+  await expect(nonHost.getByTestId('oordeel-wacht')).toBeVisible();
+  await expect(nonHost.getByTestId('fout')).toHaveCount(0); // geen stemknoppen meer voor spelers
+  await expect(hostPhone.getByTestId('oordeel')).toBeVisible();
+  await expect(tv.getByTestId('tv-oordeel')).toContainText('Wachten op Josse');
+  await tv.screenshot({ path: `${SHOTS}/tv-24-oordeel.png` });
+  await hostPhone.screenshot({ path: `${SHOTS}/phone-25-oordeel-host.png` });
+  await nonHost.screenshot({ path: `${SHOTS}/phone-25b-oordeel-wacht.png` });
+  await hostPhone.getByTestId('fout').click();
+  await hostPhone.getByTestId('bevestigen').click();
   await expect.poll(async () => (await tvState(tv)).objection?.result?.ok).toBe(false);
   await expect(tv.getByText('Afgekeurd')).toBeVisible();
-  await tv.screenshot({ path: `${SHOTS}/tv-25-bezwaar-afgekeurd.png` });
+  await tv.screenshot({ path: `${SHOTS}/tv-25-oordeel-afgekeurd.png` });
 
   // ---- Volgende beurt: overslaan kost 1 token ----
   await expect.poll(async () => (await tvState(tv)).phase, { timeout: 10_000 }).toMatch(/turnStart|standings/);

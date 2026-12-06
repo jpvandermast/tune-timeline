@@ -920,7 +920,7 @@ function Result({
   let foot = '';
   const activeOk = r.placeCorrect && (r.yearCorrect ?? true);
   if (r.pending) {
-    // Pro/Expert: het bezwaar beslist zo.
+    // Pro/Expert: het oordeel van de host beslist zo.
     const meCand = r.candidate === me.id;
     head = (
       <>
@@ -931,7 +931,7 @@ function Result({
       </>
     );
     sub = `Het was ${r.song.year}${r.level === 'expert' && r.yearGuess !== null && mine ? ` (jij koos ${r.yearGuess})` : ''}.`;
-    foot = mine || meCand ? 'Nu nog titel + artiest: de anderen mogen 6 s bezwaar maken.' : cand && !activeOk ? `${cand.name} stal op een goede plek. Zo het bezwaar.` : 'Zo het bezwaar over titel + artiest.';
+    foot = mine || meCand ? `Nu nog titel + artiest: ${hostName(pub)} beoordeelt.` : cand && !activeOk ? `${cand.name} stal op een goede plek. Zo het oordeel over titel + artiest.` : `Zo beoordeelt ${hostName(pub)} titel + artiest.`;
   } else if (mySteal?.outcome === 'won') {
     head = (
       <>
@@ -965,7 +965,7 @@ function Result({
     sub = `+1 kaart · nu ${r.cardsAfter} van ${pub.settings.goal}`;
     foot = mine
       ? r.claim && r.level === 'original'
-        ? 'Even afwachten of iemand bezwaar maakt tegen je titel + artiest…'
+        ? `Zo beoordeelt ${hostName(pub)} je titel + artiest…`
         : `Je hebt nu ${r.cardsAfter} kaarten.`
       : `Jij hebt ${me.cards.length} van ${pub.settings.goal} kaarten.`;
   } else {
@@ -1135,9 +1135,58 @@ function StealView({ pub, me, active, offset, send, busy, common }: { pub: Publi
   );
 }
 
-// ---------------- bezwaar ----------------
+// ---------------- doorgaan na de slokken (alleen de host) ----------------
 
-function ObjectionPhone(props: { pub: PublicState; me: PublicPlayer; offset: number; send: Send; busy: Busy; common: Common }) {
+const hostName = (pub: PublicState) => pub.players.find((x) => x.id === pub.hostId)?.name ?? 'de host';
+const sipWord = (n: number) => `${n} ${n === 1 ? 'slok' : 'slokken'}`;
+
+/** Host: overzicht van alle slokken op dit scherm. */
+function DrinkOverview({ pub }: { pub: PublicState }) {
+  const list = (pub.drinks ?? []).filter((d) => d.kind !== 'bak');
+  const nameOf = (id: string | null | undefined) => pub.players.find((x) => x.id === id)?.name ?? '?';
+  if (!list.length) return null;
+  return (
+    <div className="pdover" data-testid="slokken-overzicht">
+      {list.map((d) => (
+        <div key={d.id} className={`pdover-r ${d.kind}`}>
+          {d.kind === 'all'
+            ? `🍻 Iedereen: ${sipWord(d.sips)}`
+            : d.kind === 'give'
+              ? d.targetId
+                ? `🍺 ${nameOf(d.targetId)}: ${sipWord(d.sips)} (van ${nameOf(d.playerId)})`
+                : `👉 ${nameOf(d.playerId)} deelt ${sipWord(d.sips)} uit`
+              : `🍺 ${nameOf(d.playerId)}: ${sipWord(d.sips)}`}
+          <span>{d.reason}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Onderbalk als het scherm op "Doorgaan" wacht: host krijgt de knop, de rest een wachtregel. */
+function ProceedAct({ pub, isHost, send, busy }: { pub: PublicState; isHost: boolean; send: Send; busy: Busy }) {
+  if (!isHost)
+    return (
+      <button className="pbtn dis" data-testid="wacht-doorgaan">
+        Wachten tot {hostName(pub)} doorgaat…
+      </button>
+    );
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div className="ph2" style={{ marginTop: 0, textAlign: 'center' }}>
+        Iedereen klaar met drinken? Jij bepaalt wanneer het verder gaat.
+      </div>
+      <DrinkOverview pub={pub} />
+      <button className="pbtn" style={{ flex: '0 0 64px', fontSize: 22 }} onClick={() => send('proceed')} disabled={busy.proceed} data-testid="doorgaan">
+        Doorgaan ▶
+      </button>
+    </div>
+  );
+}
+
+// ---------------- titel + artiest: oordeel van de host ----------------
+
+function ObjectionPhone(props: { pub: PublicState; me: PublicPlayer; send: Send; busy: Busy; common: Common; isHost: boolean }) {
   const { body, act } = useObjection(props);
   return (
     <Shell {...props.common} act={act ?? undefined}>
@@ -1146,25 +1195,23 @@ function ObjectionPhone(props: { pub: PublicState; me: PublicPlayer; offset: num
   );
 }
 
-function useObjection({ pub, me, offset, send, busy }: { pub: PublicState; me: PublicPlayer; offset: number; send: Send; busy: Busy }) {
+function useObjection({ pub, me, send, busy, isHost }: { pub: PublicState; me: PublicPlayer; send: Send; busy: Busy; isHost: boolean }) {
   const o = pub.objection!;
   const r = pub.reveal!;
   const p = pub.players.find((x) => x.id === o.playerId)!;
   const ex = o.extra ? pub.players.find((x) => x.id === o.extra!.playerId) : null;
-  const left = useCountdown(pub.deadline, offset) ?? 0;
   const card: Card = { songId: r.song.id, year: r.song.year, title: r.song.title, artist: r.song.artist };
   const keep = o.mode === 'keep';
+  const host = hostName(pub);
   const rows = [
-    { id: o.playerId, name: p.name, eligible: o.eligible, votes: o.votes, target: undefined as string | undefined },
-    ...(o.extra && ex ? [{ id: ex.id, name: ex.name, eligible: o.extra.eligible, votes: o.extra.votes, target: ex.id }] : []),
+    { id: o.playerId, name: p.name, verdict: o.verdict, target: undefined as string | undefined },
+    ...(o.extra && ex ? [{ id: ex.id, name: ex.name, verdict: o.extra.verdict, target: ex.id }] : []),
   ];
-  const canVoteRow = (row: (typeof rows)[number]) => o.open && row.eligible.includes(me.id) && !row.votes[me.id];
-  const anyVote = rows.some(canVoteRow);
+  const who = rows.map((x) => (x.id === me.id ? 'jij' : x.name)).join(' en ');
   if (o.result) {
     const res = o.result;
     const winner = keep ? (r.correct ? p : r.stolenBy ? pub.players.find((x) => x.id === r.stolenBy) : null) : null;
     const ok = keep ? Boolean(winner) : res.ok;
-    const fout = Object.values(o.votes).filter((v) => v === 'fout').length;
     let txt: string;
     if (keep) txt = winner ? (winner.id === me.id ? 'De kaart is voor jou!' : `${winner.name} krijgt de kaart`) : 'De kaart gaat weg.';
     else
@@ -1177,10 +1224,10 @@ function useObjection({ pub, me, offset, send, busy }: { pub: PublicState; me: P
             : 'Geen token deze keer.'
           : res.ok
             ? `${p.name} ${res.awarded ? 'krijgt +1 token' : 'zat al op 5 tokens'}`
-            : `${fout} ${fout === 1 ? 'bezwaar' : 'bezwaren'}: geen token voor ${p.name}`;
+            : `Titel + artiest fout: geen token voor ${p.name}`;
     return {
       body: (
-        <div className="full" style={{ justifyContent: 'flex-start', paddingTop: 40 }} data-testid="bezwaar-uitslag">
+        <div className="full" style={{ justifyContent: 'flex-start', paddingTop: 30 }} data-testid="oordeel-uitslag">
           <div style={{ fontSize: 52, color: ok ? 'var(--mint)' : 'var(--rood)' }}>{ok ? '✓' : '✕'}</div>
           <div style={{ fontSize: 40, fontWeight: 900, lineHeight: 1.1, color: ok ? 'var(--mint)' : 'var(--rood)' }}>{ok ? 'Goedgekeurd' : 'Afgekeurd'}</div>
           <div className="ph2" style={{ marginTop: 10 }}>
@@ -1189,74 +1236,76 @@ function useObjection({ pub, me, offset, send, busy }: { pub: PublicState; me: P
           <PhoneDrinkBanner pub={pub} me={me} send={send} />
         </div>
       ),
-      act: null,
+      act: pub.waitProceed ? <ProceedAct pub={pub} isHost={isHost} send={send} busy={busy} /> : null,
     };
   }
-  const subject = rows.some((x) => x.id === me.id);
-  if (!anyVote) {
+  if (!isHost) {
     return {
       body: (
-        <div data-testid="bezwaar-wacht">
-          <div className="ph1">{subject ? 'Even afwachten…' : `Had ${rows.map((x) => x.name).join(' en ')} het goed?`}</div>
-          <div className="ph2">{subject ? 'De anderen mogen 6 s bezwaar maken tegen je titel + artiest.' : 'Wachten op de anderen…'}</div>
+        <div data-testid="oordeel-wacht">
+          <div className="ph1">Wachten tot {host} titel + artiest beoordeelt…</div>
+          <div className="ph2">
+            {rows.some((x) => x.id === me.id) ? `${host} kijkt of jij titel + artiest goed had.` : `Had ${who} titel + artiest goed? ${host} beslist.`}
+            {keep ? ' Dat beslist over de kaart.' : ' Goed = +1 token.'}
+          </div>
           <div style={{ marginTop: 14 }}>
             <PCard c={card} />
           </div>
+          <PhoneDrinkBanner pub={pub} me={me} send={send} />
         </div>
       ),
       act: null,
     };
   }
-  const two = rows.length > 1;
+  // Host: echte titel + artiest, Goed/Fout per rij, daarna Bevestigen.
+  const ready = rows.every((x) => x.verdict !== null);
   return {
     body: (
-      <div data-testid="bezwaar">
-        <div className="ph1">Had {rows.map((x) => x.name).join(' en ')} het goed?</div>
+      <div data-testid="oordeel">
+        <div className="ph1">Had {who} titel + artiest goed?</div>
         <div className="ph2">Het was:</div>
-        <div style={{ marginTop: 14 }}>
+        <div style={{ marginTop: 10 }}>
           <PCard c={card} />
         </div>
-        <div className="ph2" style={{ marginTop: 14 }}>
-          Alleen tikken als het <b style={{ color: 'var(--creme)' }}>fout</b> was. Niets doen = goed.
-          {keep && ' Bij geen bezwaar houdt hij de kaart.'}
+        <div className="ph2" style={{ marginTop: 10 }}>
+          Hoofdartiest + herkenbare titel is goed. Kies en tik op <b style={{ color: 'var(--creme)' }}>Bevestigen</b>.
+          {keep ? ' Dit beslist over de kaart.' : ' Goed = +1 token.'}
         </div>
-        <div className="pbar" style={{ marginTop: 14 }}>
-          <i style={{ width: `${Math.min(100, (left / Math.max(1, 6 * pub.settings.tempo)) * 100)}%`, background: 'var(--rood)', transition: 'width .25s linear' }} />
-        </div>
-        <div className="ph2" style={{ textAlign: 'center' }}>
-          nog {left} s
+        <div className="judge-rows">
+          {rows.map((row) => (
+            <div key={row.id} className="judge-row">
+              {rows.length > 1 && <span className="judge-name">{row.id === me.id ? 'Jij' : row.name}</span>}
+              <button
+                className={`pbtn judge ${row.verdict === true ? 'on-ok' : 'sec'}`}
+                onClick={() => send('judge', { ok: true, target: row.target })}
+                aria-pressed={row.verdict === true}
+                data-testid={rows.length > 1 ? `goed-${row.name}` : 'goed'}
+              >
+                ✓ Goed
+              </button>
+              <button
+                className={`pbtn judge ${row.verdict === false ? 'on-no' : 'sec'}`}
+                onClick={() => send('judge', { ok: false, target: row.target })}
+                aria-pressed={row.verdict === false}
+                data-testid={rows.length > 1 ? `fout-${row.name}` : 'fout'}
+              >
+                ✕ Fout
+              </button>
+            </div>
+          ))}
         </div>
       </div>
     ),
-    act: two ? (
-      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {rows.map((row) =>
-          canVoteRow(row) ? (
-            <div key={row.id} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span className="votelbl">{row.name}</span>
-              <button className="pbtn sec" style={{ height: 56, flex: '0 0 30%' }} onClick={() => send('objection', { verdict: 'klopt', target: row.target })} data-testid={`klopt-${row.name}`}>
-                Klopt
-              </button>
-              <button className="pbtn r" style={{ height: 56 }} onClick={() => send('objection', { verdict: 'fout', target: row.target })} data-testid={`fout-${row.name}`}>
-                Fout!
-              </button>
-            </div>
-          ) : (
-            <div key={row.id} className="ph2" style={{ textAlign: 'center' }}>
-              {row.name}: {row.votes[me.id] ? (row.votes[me.id] === 'fout' ? 'jij tikte Fout!' : 'jij tikte Klopt') : 'jij stemt hier niet'}
-            </div>
-          ),
-        )}
-      </div>
-    ) : (
-      <>
-        <button className="pbtn sec" onClick={() => send('objection', { verdict: 'klopt' })} disabled={busy.objection} data-testid="klopt">
-          Klopt
-        </button>
-        <button className="pbtn r" style={{ fontSize: 24 }} onClick={() => send('objection', { verdict: 'fout' })} disabled={busy.objection} data-testid="fout">
-          Fout!
-        </button>
-      </>
+    act: (
+      <button
+        className={`pbtn ${ready ? '' : 'dis'}`}
+        style={{ fontSize: 22 }}
+        disabled={!ready || busy.confirmJudge}
+        onClick={() => send('confirmJudge')}
+        data-testid="bevestigen"
+      >
+        {ready ? 'Bevestigen' : rows.length > 1 ? 'Kies Goed of Fout per rij' : 'Kies Goed of Fout'}
+      </button>
     ),
   };
 }
@@ -1777,13 +1826,14 @@ export default function PhoneApp() {
     }
     case 'reveal':
       if (p.reveal && active) body = <Result pub={p} me={me} active={active} send={ph.send} />;
+      if (p.waitProceed) act = <ProceedAct pub={p} isHost={isHost} send={ph.send} busy={ph.busy} />;
       break;
     case 'objection':
-      if (p.objection && p.reveal) return <ObjectionPhone pub={p} me={me} offset={ph.offset} send={ph.send} busy={ph.busy} common={common} />;
+      if (p.objection && p.reveal) return <ObjectionPhone pub={p} me={me} send={ph.send} busy={ph.busy} common={common} isHost={isHost} />;
       break;
     case 'standings':
       body = <StandingsPhone pub={p} me={me} send={ph.send} />;
-      act = reacts;
+      act = p.waitProceed ? <ProceedAct pub={p} isHost={isHost} send={ph.send} busy={ph.busy} /> : reacts;
       break;
   }
 

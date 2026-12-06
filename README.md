@@ -5,11 +5,11 @@ Online muziektijdlijn-feestspel voor 2–10 spelers. De pc aan de tv is het bord
 - Live: https://tune-timeline.vercel.app (tv: `/tv`, meedoen: `/speel`)
 - Ontwerp en voorbereiding: [`docs/`](docs/) — bron van waarheid is `docs/concept-v2/CONCEPT.md`, het uiterlijk staat in `docs/concept-v2/mockups/index.html`.
 
-## Stand: fase 3 (afwerking en betrouwbaarheid)
+## Stand: fase 3 + ronde 01 (host bepaalt tempo en oordeel)
 
 Werkt:
 - **Fase 1, kernspel:** lobby met QR-code en code, startkaarten (uniek jaar 1960–2015, oudste begint), beurtstart, nummer speelt, live plaatsen, vastzetten, onthulling, tussenstand, winnaar, "Nog een potje". Telefoons herverbinden; de tv bewaart het spel ("Muziek hervatten"). Nummer speelt niet → ander nummer.
-- **Fase 2, tokens:** stelen (10 s, "Pas", eerste tik wint, alle uitkomsten), overslaan, kopen, titel + artiest met bezwaar, max 5 tokens, hostmenu.
+- **Fase 2, tokens:** stelen (10 s, "Pas", eerste tik wint, alle uitkomsten), overslaan, kopen, titel + artiest (de host beoordeelt, zie ronde 01), max 5 tokens, hostmenu.
 - **Uitleg-scherm** na "Start": tv met 4 blokken en "Shazam = je bent af", telefoon met lijst en "Begrepen" (tv toont "klaar: 3 van 4"). De host tikt "Begrepen" (of klikt op de tv).
 - **Meegokken + "Beste oor":** wie niet aan de beurt is, tikt stiekem een gat ("jouw gok", gele stippelrand) tot het vastzetten. Tv: "meegokkers: N" en bij de onthulling "Meegokkers goed: 1 van 2"; telefoon: "Jij zat goed 👂". Telt niet voor de winst.
 - **Emoji-reacties** 🔥😂😱🎶 in de lobby, bij andermans beurt en in de tussenstand; max 1 per 3 s; zweven 2 s bij het bordje. De host kan ze uitzetten.
@@ -19,9 +19,16 @@ Werkt:
 - **Randgevallen:** actieve speler offline → "Wachten op Sanne… 20", daarna overgeslagen (host kan meteen overslaan). Late instappers tot het einde van ronde 2 (1 startkaart, start-tokens, achteraan in het rondje), daarna toeschouwer (meegokken en reacties). "Ik speelde al" (lege accu): naam tikken, host bevestigt "Is dit Sanne?" op de telefoon of op de tv.
 - **Tweede tv:** een tweede tv-pagina voor dezelfde kamer toont "Er is al een tv actief voor deze kamer." (met "Toch deze tv gebruiken").
 - **Spotify-betrouwbaarheid:** speler na 15 s niet klaar → "Gebruik de Spotify-app op deze pc" (apparaat kiezen via Spotify Connect). Tijdens het spel: "Spotify is even weg… poging 1–3 van 3", spel pauzeert vanzelf en gaat verder als het terug is; daarna "Opnieuw verbinden" of de Spotify-app. Verlopen inlog → spel pauzeert met "Opnieuw inloggen"; alles blijft bewaard.
-- **Pro en Expert** (kies in de lobby): start-tokens 5 / 3, titel + artiest verplicht, bezwaar beslist over de kaart (bij een goede steler twee rijen), stelen op de plek van de actieve speler mag, gelukte steal kost geen token. Expert: jaarwiel op de telefoon, exact jaar nodig (ook voor stelers).
+- **Pro en Expert** (kies in de lobby): start-tokens 5 / 3, titel + artiest verplicht, het oordeel van de host beslist over de kaart (bij een goede steler twee rijen, één keer bevestigen), stelen op de plek van de actieve speler mag, gelukte steal kost geen token. Expert: jaarwiel op de telefoon, exact jaar nodig (ook voor stelers).
 - **Toegankelijkheid:** "minder beweging" (systeeminstelling) maakt van vliegen/schuiven korte fades; letter-avatar en ✓/✕ naast elke kleur.
 - **Space Grotesk** (open licentie, `public/fonts/`, zelf gehost) voor koppen, jaartallen en cijfers.
+
+### Ronde 01: de host bepaalt het tempo en het oordeel (`docs/r01-1-eisen.md`)
+
+- **Titel + artiest beoordeelt alleen de host** (de eerste speler in de lobby, die ook "Begrepen" en het hostmenu bedient). Het stemmen met "Fout!"/"Klopt" door alle spelers is weg. Na de onthulling ziet de host op de telefoon de echte titel en artiest, kiest **Goed** of **Fout** (wisselen mag) en tikt **Bevestigen**; pas dan telt het. Er loopt geen timer: het scherm wacht. Original: goed = +1 token (max 5), fout = geen token (+ 1 slok "Titel/artiest fout!" bij drankspel). Pro/Expert: het oordeel beslist over de kaart; bij een goede steler beoordeelt de host twee rijen en bevestigt één keer. De host beoordeelt ook zijn eigen beurt. Andere telefoons zien "Wachten tot Josse titel + artiest beoordeelt…".
+- **Doorgaan bij slokken:** staat drankspel aan en staan er slokken op het scherm (drinken, uitdelen, iedereen) na een beurt of in de tussenstand ("Laatste plek", "Gelijke stand"), dan gaat het spel pas verder als de host **Doorgaan** tikt. De host ziet een overzicht van alle slokken; de anderen zien "Wachten tot Josse doorgaat…". Uitdelen kan tijdens het wachten nog; Doorgaan mag ook als nog niet alles is uitgedeeld (niet-uitgedeelde slokken vervallen zoals voorheen). Geen slokken of drankspel uit: alles gaat vanzelf door zoals eerst (onthulling 5 s, uitslag 2,5 s, tussenstand 6 s).
+- **Tv als noodknop:** de tv toont "Wachten op Josse" onderin (in plaats van de tijdbalk) met dezelfde knoppen: Goed/Fout, "Bevestigen (tv)" en "Doorgaan (tv)". Die werken alleen op de tv-pagina zelf; een telefoon kan ze niet sturen. Een gewone speler die "judge", "confirmJudge" of "proceed" stuurt, wordt door de spelmotor genegeerd ("Dat beslist Josse (de host).").
+- Het wachten overleeft pauze, tv herladen ("Muziek hervatten"), herverbinden, "Ik speelde al", late instappers en wegvallende spelers. Een host wisselen bestaat niet in de app; met "Ik speelde al" krijgt de nieuwe telefoon van de host de knoppen.
 
 Keuzes die ik zelf maakte (staan niet letterlijk in CONCEPT): late instappers krijgen de start-tokens van het gekozen niveau; in Expert mag een steler ook op de plek van de actieve speler (net als in Pro) en moet een steler ook een jaar kiezen; als een kandidaat-steler in Pro/Expert wordt afgekeurd, gaat de kaart weg (geen tweede stemronde).
 
@@ -47,15 +54,15 @@ Opent je browser om in te loggen bij Spotify (alleen je playlists lezen), haalt 
 
 ```bash
 npm run build                # typecheck + productiebouw
-npm test                     # spelregels, Spotify-token en jaarbepaling (Vitest, 168 tests)
-npm run e2e                  # schermtests met Playwright: game, tokens, layout (10 spelers) en phase3 (nep-speler)
+npm test                     # spelregels, Spotify-token en jaarbepaling (Vitest)
+npm run e2e                  # schermtests met Playwright: game, tokens, layout (10 spelers), phase3 en r01 (nep-speler)
 RUN_SUPABASE=1 npm run e2e   # ook een test via het echte Supabase Realtime-kanaal
 PW_BASE=https://tune-timeline.vercel.app RUN_SUPABASE=1 npx playwright test e2e/supabase.spec.ts  # tegen de live site
 ```
 
-Screenshots van de schermtests komen in `test-results/screens/` (Playwright maakt die map bij elke run leeg).
+Screenshots van de schermtests komen in `test-results/screens/` (Playwright maakt die map bij elke run leeg); die van ronde 01 in `docs/screenshots/r01/`.
 
-Testhulp met de nep-speler (`/tv?nep=1&net=lokaal`): in de console van de tv `__tt()` (status), `__ttSet(status)`, `__ttSpotify('weg', 3)` (Spotify valt weg, 3 mislukte pogingen) en `__ttSpotify('auth')` (inlog verlopen).
+Testhulp met de nep-speler (`/tv?nep=1&net=lokaal`): in de console van de tv `__tt()` (status), `__ttSet(status)`, `__ttDispatch(event)` (bv. `{type:'tvProceed', now: Date.now()}`), `__ttSpotify('weg', 3)` (Spotify valt weg, 3 mislukte pogingen) en `__ttSpotify('auth')` (inlog verlopen). Ronde 01 lokaal proberen: zet in de lobby Drankspel aan, laat iemand "Ik noem titel + artiest" aanzetten en kijk op het tabblad van de host (de eerste speler).
 
 ## Techniek in het kort
 

@@ -1,6 +1,6 @@
-// Fase 2: tokens, stelen, kopen, overslaan, verdienen, bezwaar en hostmenu (CONCEPT 2.5–2.7, 2.9).
+// Fase 2: tokens, stelen, kopen, overslaan, verdienen, oordeel van de host en hostmenu (CONCEPT 2.5–2.7, 2.9; ronde 01).
 import { describe, expect, it } from 'vitest';
-import { claimApproved, resolveSteals } from '../engine';
+import { resolveSteals } from '../engine';
 import { toPublic } from '../public';
 import type { Card, GameState } from '../types';
 import { Sim, songs } from './helpers';
@@ -359,7 +359,7 @@ describe('kopen (3 tokens, alleen bij de beurtstart)', () => {
   });
 });
 
-describe('titel + artiest: claim, bezwaar en verdienen', () => {
+describe('titel + artiest: claim en het oordeel van de host (ronde 01)', () => {
   function claimed(n = 4, slot = 1) {
     const r = placing(n);
     r.sim.intent(r.active, 'claim', { on: true });
@@ -370,50 +370,77 @@ describe('titel + artiest: claim, bezwaar en verdienen', () => {
     r.sim.advance(5000);
     return r;
   }
-  it('na de onthulling 6 s bezwaar voor de andere online spelers', () => {
-    const { sim, others } = claimed(4);
+  const verdict = (sim: Sim, ok: boolean) => {
+    sim.intent('p0', 'judge', { ok });
+    return sim.intent('p0', 'confirmJudge');
+  };
+  it('na de onthulling wacht het oordeel zonder timer op de host', () => {
+    const { sim } = claimed(4);
     expect(sim.state.phase).toBe('objection');
-    expect(sim.state.objection).toMatchObject({ open: true, needed: 2 });
-    expect(sim.state.objection!.eligible).toEqual(others);
+    expect(sim.state.objection).toMatchObject({ open: true, verdict: null, mode: 'earn' });
+    expect(sim.state.deadline).toBeNull();
+    sim.advance(120_000);
+    expect(sim.state.phase).toBe('objection');
+    expect(sim.state.objection!.open).toBe(true);
     expect(toPublic(sim.state).reveal?.song.title).toBe('Raadsel');
   });
-  it('geen bezwaar = +1 token, ook als de plaatsing fout was', () => {
+  it('Goed + Bevestigen = +1 token, ook als de plaatsing fout was', () => {
     const { sim, active } = claimed(4, 3); // fout geplaatst
     expect(sim.state.reveal!.correct).toBe(false);
-    sim.advance(6000);
+    verdict(sim, true);
     expect(sim.state.objection!.result).toEqual({ ok: true, awarded: true, maxed: false });
     expect(P(sim, active).tokens).toBe(3);
   });
-  it('minstens de helft (naar boven afgerond) "Fout!": afgekeurd, sluit meteen', () => {
-    const { sim, active, others } = claimed(4); // 3 anderen → 2 nodig
-    sim.intent(others[0], 'objection', { verdict: 'fout' });
-    expect(sim.state.objection!.open).toBe(true);
-    sim.intent(others[1], 'objection', { verdict: 'fout' });
+  it('Fout + Bevestigen = geen token', () => {
+    const { sim, active } = claimed(4);
+    verdict(sim, false);
     expect(sim.state.objection!.open).toBe(false);
     expect(sim.state.objection!.result!.ok).toBe(false);
     expect(P(sim, active).tokens).toBe(2);
   });
-  it('één "Fout!" van drie is niet genoeg; sluit eerder als iedereen getikt heeft', () => {
-    const { sim, others } = claimed(4);
-    sim.intent(others[0], 'objection', { verdict: 'fout' });
-    sim.intent(others[1], 'objection', { verdict: 'klopt' });
-    sim.intent(others[2], 'objection', { verdict: 'klopt' });
-    expect(sim.state.objection!.open).toBe(false);
+  it('alleen kiezen telt nog niet: pas Bevestigen beslist', () => {
+    const { sim, active } = claimed(4);
+    sim.intent('p0', 'judge', { ok: true });
+    expect(sim.state.objection).toMatchObject({ open: true, verdict: true, result: null });
+    expect(P(sim, active).tokens).toBe(2);
+  });
+  it('de host kan vóór Bevestigen wisselen tussen Goed en Fout', () => {
+    const { sim, active } = claimed(4);
+    sim.intent('p0', 'judge', { ok: true });
+    sim.intent('p0', 'judge', { ok: false });
+    expect(sim.state.objection!.verdict).toBe(false);
+    sim.intent('p0', 'judge', { ok: true });
+    sim.intent('p0', 'confirmJudge');
     expect(sim.state.objection!.result!.ok).toBe(true);
+    expect(P(sim, active).tokens).toBe(3);
   });
-  it('drempel: helft naar boven afgerond', () => {
-    expect(claimApproved(1, 1)).toBe(false); // 1 andere speler
-    expect(claimApproved(0, 1)).toBe(true);
-    expect(claimApproved(1, 2)).toBe(true); // 3 anderen
-    expect(claimApproved(2, 2)).toBe(false);
-    expect(claimApproved(0, 0)).toBe(true); // niemand online
+  it('Bevestigen zonder keuze: melding, blijft open', () => {
+    const { sim } = claimed(4);
+    const r = sim.intent('p0', 'confirmJudge');
+    expect(replies(r)[0]).toMatch(/Kies eerst/);
+    expect(sim.state.objection!.open).toBe(true);
   });
-  it('de actieve speler stemt niet; stemmen maar één keer', () => {
+  it('andere spelers kunnen niet beoordelen of bevestigen (ook niet de actieve speler)', () => {
     const { sim, active, others } = claimed(4);
-    sim.intent(active, 'objection', { verdict: 'fout' });
-    sim.intent(others[0], 'objection', { verdict: 'fout' });
-    sim.intent(others[0], 'objection', { verdict: 'fout' });
-    expect(Object.keys(sim.state.objection!.votes)).toEqual([others[0]]);
+    const notHost = [active, ...others].filter((id) => id !== 'p0');
+    for (const id of notHost) {
+      const r = sim.intent(id, 'judge', { ok: false });
+      expect(replies(r)[0]).toMatch(/host/);
+      sim.intent(id, 'confirmJudge');
+    }
+    expect(sim.state.objection).toMatchObject({ open: true, verdict: null });
+  });
+  it('het oude stemmen ("objection") bestaat niet meer en doet niets', () => {
+    const { sim, others } = claimed(4);
+    for (const id of others) sim.intent(id, 'objection', { verdict: 'fout' });
+    expect(sim.state.objection).toMatchObject({ open: true, verdict: null });
+  });
+  it('de tv kan als noodknop beoordelen en bevestigen', () => {
+    const { sim, active } = claimed(4);
+    sim.send({ type: 'tvJudge', ok: true });
+    sim.send({ type: 'tvConfirmJudge' });
+    expect(sim.state.objection!.result!.ok).toBe(true);
+    expect(P(sim, active).tokens).toBe(3);
   });
   it('max 5 tokens: geen extra token, wel "Max 5"', () => {
     const r = placing(3);
@@ -423,11 +450,11 @@ describe('titel + artiest: claim, bezwaar en verdienen', () => {
     r.sim.intent(r.active, 'lock');
     for (const id of r.others) r.sim.intent(id, 'pass');
     r.sim.advance(5000);
-    r.sim.advance(6000);
+    verdict(r.sim, true);
     expect(r.sim.state.objection!.result).toEqual({ ok: true, awarded: false, maxed: true });
     expect(P(r.sim, r.active).tokens).toBe(5);
   });
-  it('zonder claim geen bezwaarfase', () => {
+  it('zonder claim geen oordeel-fase', () => {
     const r = placing(3);
     r.sim.intent(r.active, 'pickSlot', { slot: 1 });
     r.sim.intent(r.active, 'lock');
@@ -435,15 +462,11 @@ describe('titel + artiest: claim, bezwaar en verdienen', () => {
     r.sim.advance(5000);
     expect(r.sim.state.phase).not.toBe('objection');
   });
-  it('te laat stemmen: melding', () => {
-    const { sim, others } = claimed(3);
-    sim.advance(6000);
-    const r = sim.intent(others[0], 'objection', { verdict: 'fout' });
-    expect(replies(r)[0]).toMatch(/Te laat/);
-  });
-  it('na het bezwaar volgt de volgende beurt', () => {
+  it('na Bevestigen (zonder slokken) volgt na de korte uitslag-timer de volgende beurt', () => {
     const { sim } = claimed(3);
-    sim.advance(6000);
+    verdict(sim, true);
+    expect(sim.state.waitProceed).toBe(false);
+    expect(sim.state.deadline).not.toBeNull();
     sim.advance(2500);
     expect(['turnStart', 'standings']).toContain(sim.state.phase);
   });
@@ -513,7 +536,8 @@ describe('hostmenu', () => {
     r.sim.intent(r.active, 'lock');
     for (const id of r.others) r.sim.intent(id, 'pass');
     r.sim.advance(5000);
-    r.sim.advance(6000);
+    r.sim.intent('p0', 'judge', { ok: true });
+    r.sim.intent('p0', 'confirmJudge');
     expect(P(r.sim, r.active).tokens).toBe(3);
     r.sim.intent('p0', 'flipClaim');
     expect(P(r.sim, r.active).tokens).toBe(2);

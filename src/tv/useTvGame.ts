@@ -593,5 +593,9 @@ export function useTvGame() {
     closeChooser: () => setChooser(null),
     understood: () => dispatch({ type: 'tvUnderstood', now: Date.now() }),
     confirmReclaim: (requester: string, ok: boolean) => dispatch({ type: 'tvConfirmReclaim', requester, ok, now: Date.now() }),
+    // Noodknoppen op de tv: titel + artiest beoordelen en doorgaan (zelfde als de host).
+    judge: (ok: boolean, target?: string) => dispatch({ type: 'tvJudge', ok, target, now: Date.now() }),
+    confirmJudge: () => dispatch({ type: 'tvConfirmJudge', now: Date.now() }),
+    proceed: () => dispatch({ type: 'tvProceed', now: Date.now() }),
   };
 }
