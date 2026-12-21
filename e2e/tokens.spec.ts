@@ -143,7 +143,7 @@ test('4 spelers: kopen, claimen, stelen, passen, oordeel host, overslaan en pauz
   await tv.screenshot({ path: `${SHOTS}/tv-25-oordeel-afgekeurd.png` });
 
   // ---- Volgende beurt: overslaan kost 1 token ----
-  await expect.poll(async () => (await tvState(tv)).phase, { timeout: 10_000 }).toMatch(/turnStart|standings/);
+  await expect.poll(async () => (await tvState(tv)).phase, { timeout: 15_000 }).toMatch(/turnStart|standings/);
   await expect.poll(async () => (await tvState(tv)).phase, { timeout: 10_000 }).toBe('turnStart');
   st = await tvState(tv);
   const next = await pageOf(st.turn!.playerId);

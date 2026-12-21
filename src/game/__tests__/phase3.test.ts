@@ -520,7 +520,7 @@ describe('geluid en animatie-signalen (CONCEPT 4.2)', () => {
     expect(sim.effects).toContainEqual({ type: 'sound', sound: 'drum' });
     expect(sim.effects).toContainEqual({ type: 'sound', sound: 'swish', delayMs: 1200 });
     expect(sim.effects).toContainEqual({ type: 'sound', sound: 'good', delayMs: 1900 });
-    sim.advance(5000);
+    sim.revealOver();
     expect(sim.effects).toContainEqual({ type: 'fade', ms: 2000 });
   });
   it('match point: lage puls als iemand er nieuw op komt, trommelroffeltje bij zijn beurt', () => {

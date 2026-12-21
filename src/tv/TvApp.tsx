@@ -4,7 +4,7 @@ import { matchPointIds } from '../game/engine';
 import type { Card, GameState, Player } from '../game/types';
 import { awards as computeAwards, sipRows, toPublic, type PublicPlayer } from '../game/public';
 import { DRINK_LEVEL_NAMES, LEVEL_NAMES, LEVEL_TOKENS, TIMES, WATER_NOTE, drawIndex, drawProgress, drinkRules, estimateMinutes, formatMinutes, gapNeighbours } from '../game/rules';
-import { Avatar, Chip, FlipCard, Logo, MysteryCard, QrSvg, Ring, TvCard, band, cardWidth } from '../ui/components';
+import { Avatar, Chip, FitBox, FlipCard, Logo, MysteryCard, QrSvg, Ring, TvBigCard, TvCard, band, cardWidth } from '../ui/components';
 import { play as playSound } from '../audio/sfx';
 import { login, clientId } from '../spotify/auth';
 import type { Device } from '../spotify/player';
@@ -67,18 +67,20 @@ function teamLabel(p: { name: string; members?: string[] } | undefined, teams: b
 }
 
 /** Drankspel-balk op de tv: toont wie er moet drinken of slokken mag uitdelen. */
-function DrinkBar({ s, delayed, top }: { s: GameState; delayed?: boolean; top?: number }) {
+function DrinkBar({ s, delayed, top, flow }: { s: GameState; delayed?: boolean; top?: number; /** Gewoon in de tekstkolom i.p.v. vast onderin. */ flow?: boolean }) {
   if (!s.settings.drinking) return null;
   const list = (s.drinks ?? []).filter((d) => d.kind !== 'bak');
   if (!list.length) return null;
   const pub = toPublic(s).players;
   const teams = s.settings.teams;
+  // In de kolom met veel slokken: alleen de teamnaam, zodat het leesbaar groot blijft.
+  const withMembers = teams && !(flow && list.length > 3);
   // Onderkant vast (één rij staat op `top`); meer rijen groeien omhoog, zodat niets onder het scherm valt.
   const rowBottom = (top ?? 828) + 88;
   return (
     <div
-      className={`drinkbar ${delayed ? 'reveal-sub' : ''} ${list.length > 3 ? 'compact' : ''}`}
-      style={{ top: 'auto', bottom: 1080 - rowBottom }}
+      className={`drinkbar ${flow ? 'flow' : ''} ${delayed ? 'reveal-sub' : ''} ${list.length > 3 ? 'compact' : ''}`}
+      style={flow ? undefined : { top: 'auto', bottom: 1080 - rowBottom }}
       data-testid="tv-drank"
     >
       {list.map((d) => {
@@ -105,7 +107,7 @@ function DrinkBar({ s, delayed, top }: { s: GameState; delayed?: boolean; top?: 
                 <Avatar p={targetPub} all={pub} style={{ width: 44, height: 44, fontSize: 22 }} />
                 <div>
                   <b>
-                    🍺 {teamLabel(target, teams)}: {sipTxt}!
+                    🍺 {teamLabel(target, withMembers)}: {sipTxt}!
                   </b>
                   <span>
                     uitgedeeld door {who?.name ?? '?'}
@@ -132,7 +134,7 @@ function DrinkBar({ s, delayed, top }: { s: GameState; delayed?: boolean; top?: 
             {whoPub && <Avatar p={whoPub} all={pub} style={{ width: 44, height: 44, fontSize: 22 }} />}
             <div>
               <b>
-                🍺 {teamLabel(who, teams)}: {sipTxt}!
+                🍺 {teamLabel(who, withMembers)}: {sipTxt}!
               </b>
               <span>
                 {d.reason}
@@ -1085,6 +1087,21 @@ function Reveal({ s, room, lokaal, acts }: { s: GameState; room: Room; lokaal: b
       </>
     );
   }
+  if (s.cardPause) {
+    return (
+      <CardPause s={s} room={room} lokaal={lokaal} acts={acts} ph="Onthulling" ok={r.correct || Boolean(thief)}>
+        {head}
+        <div className="cpline">
+          {[
+            thief ? `De kaart is voor ${thief.name} · ${thief.cards.length} van ${s.settings.goal}` : r.correct ? '' : 'De kaart gaat weg',
+            g.length ? `Meegokkers goed: ${gOk} van ${g.length}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </div>
+      </CardPause>
+    );
+  }
   const flipCls = r.pending ? (r.placeCorrect ? 'good' : 'bad') : r.correct || thief ? 'good' : 'bad';
   return (
     <>
@@ -1113,6 +1130,65 @@ function Reveal({ s, room, lokaal, acts }: { s: GameState; room: Room; lokaal: b
       </div>
       <Bottombar ph="Onthulling" sub={`${song.artist} — ${song.title}`} frac={1} room={room} lokaal={lokaal} center={waitProceed(s, acts)} />
     </>
+  );
+}
+
+/**
+ * Pauze na de onthulling (ronde 03): links het grote kaartje, rechts goed/fout, stelen en slokken.
+ * Onderin de aftelling van 10 s, of bij slokken het wachten op "Doorgaan".
+ */
+function CardPause({ s, room, lokaal, acts, ph, ok, children }: { s: GameState; room: Room; lokaal: boolean; acts: HostActs; ph: string; ok: boolean; children: ReactNode }) {
+  const r = s.reveal!;
+  const pub = toPublic(s).players;
+  const next = { won: ['✓', '+1 kaart'], lost: ['✕', '−1 token'], refund: ['↩', 'token terug'] } as const;
+  return (
+    <>
+      <div className="cardpause" data-testid="tv-kaartpauze">
+        <TvBigCard c={{ songId: r.song.id, year: r.song.year, title: r.song.title, artist: r.song.artist }} ok={ok} />
+        <div className="cpside">
+          <FitBox className="cpin">
+            {children}
+            {r.steals.length > 0 && (
+              <div className="cpsteals" data-testid="tv-steals">
+                <span>Stelen:</span>
+                {r.steals.map((st) => {
+                  const p = pub.find((x) => x.id === st.playerId);
+                  if (!p) return null;
+                  const [mark, txt] = next[st.outcome];
+                  return (
+                    <div key={st.playerId} className={`cpsteal ${st.outcome}`}>
+                      <Avatar p={p} all={pub} style={{ width: 36, height: 36, fontSize: 18 }} />
+                      {mark} {p.name} <small>{txt}</small>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <DrinkBar s={s} flow />
+          </FitBox>
+        </div>
+      </div>
+      <Bottombar ph={ph} sub={s.waitProceed ? 'wachten op “Doorgaan”' : 'zo gaat het verder'} frac={1} room={room} lokaal={lokaal} center={waitProceed(s, acts) ?? countdown(s, acts)} />
+    </>
+  );
+}
+
+/** Geen slokken: aftelling van 10 s in de onderbalk, met dezelfde noodknop. */
+function countdown(s: GameState, acts: HostActs): ReactNode {
+  const total = TIMES.cardPause * tempo(s);
+  const left = s.deadline === null ? (s.pausedRemaining ?? 0) : Math.max(0, s.deadline - Date.now());
+  return (
+    <div className="waithost cpcount" data-testid="tv-aftelling">
+      <span className="waittxt">
+        Verder over <b className="num">{Math.ceil(left / 1000)}</b>
+      </span>
+      <div className="timer">
+        <i style={{ width: `${Math.min(100, (left / total) * 100)}%`, transition: 'width .25s linear' }} />
+      </div>
+      <button className="btn-tv sec tvclick" onClick={acts.proceed} data-testid="tv-doorgaan">
+        Doorgaan (tv)
+      </button>
+    </div>
   );
 }
 
@@ -1173,6 +1249,26 @@ function ObjectionScreen({ s, room, lokaal, acts }: { s: GameState; room: Room; 
     }
   }
   const okColor = res ? (keep ? r.correct || r.stolenBy : res.ok) : false;
+  if (res && s.cardPause) {
+    const active = nm(s, r.playerId);
+    const placed = r.correct || (r.placeCorrect && (r.yearCorrect ?? true) && !r.flipped);
+    const thief = r.stolenBy ? nm(s, r.stolenBy) : null;
+    return (
+      <CardPause s={s} room={room} lokaal={lokaal} acts={acts} ph="Titel + artiest" ok={Boolean(r.correct || r.stolenBy)}>
+        <div className="cpjudge" style={{ color: okColor ? 'var(--mint)' : 'var(--rood)' }} data-testid="tv-oordeel-uitslag">
+          {resultText}
+        </div>
+        <div className={`cpplace ${placed ? 'ok' : 'no'}`} data-testid="tv-plaatsing">
+          {placed
+            ? `✓ ${active?.name} legde goed`
+            : r.level === 'expert' && r.placeCorrect && r.yearCorrect === false
+              ? `✕ ${active?.name}: plek goed, jaar mis (koos ${r.yearGuess})`
+              : `✕ ${active?.name} zat mis: ${hoorde(r.between)}`}
+          {thief && !keep ? ` · gestolen door ${thief.name}` : ''}
+        </div>
+      </CardPause>
+    );
+  }
   const rows = [
     { id: o.playerId, name: p.name, verdict: o.verdict, target: undefined as string | undefined },
     ...(o.extra && ex ? [{ id: ex.id, name: ex.name, verdict: o.extra.verdict, target: ex.id }] : []),

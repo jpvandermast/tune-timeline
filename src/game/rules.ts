@@ -21,10 +21,14 @@ export const TIMES = {
   /** Startkaarten delen + loting + even de beginner laten zien. */
   dealDraw: 8000,
   turnStart: 6000,
+  /** Onthulling als de host daarna nog titel + artiest beoordeelt. */
   reveal: 5000,
+  /** Omdraaien, vliegen of wegvallen van de kaart op de tv; daarna komt het grote kaartje. */
+  revealAnim: 3200,
+  /** Pauze met het grote kaartje als er niets gedronken hoeft te worden. */
+  cardPause: 10_000,
   steal: 10_000,
   objection: 6000,
-  objectionResult: 2500,
   buyShow: 3500,
   standings: 6000,
   songCheck: 6000,

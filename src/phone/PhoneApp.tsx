@@ -3,7 +3,7 @@ import { usePhone, useWakeLock, vibrate } from './usePhone';
 import { sipRows, type PublicPlayer, type PublicSpectator, type PublicState } from '../game/public';
 import { DRINK_LEVELS, DRINK_LEVEL_NAMES, GOALS, LEVELS, LEVEL_NAMES, LEVEL_TOKENS, PLACE_TIMES, PLAYER_COLORS, WATER_NOTE, drawProgress, drinkRules, gapNeighbours } from '../game/rules';
 import type { Card, Level } from '../game/types';
-import { Avatar, PCard, PMystery, ReactBar, Ring, YearWheel, useCountdown } from '../ui/components';
+import { Avatar, PCard, PBigCard, PMystery, ReactBar, Ring, YearWheel, useCountdown } from '../ui/components';
 import { cleanCode } from '../net/messages';
 import { netMode, supabaseConfigured } from '../net/channel';
 
@@ -1021,6 +1021,25 @@ function Result({
         : `Jij hebt ${me.cards.length} van ${pub.settings.goal} kaarten.`;
   }
   const tid = r.pending ? 'resultaat-wacht' : mySteal ? `resultaat-steal-${mySteal.outcome}` : r.correct ? 'resultaat-goed' : 'resultaat-mis';
+  if (pub.cardPause)
+    return (
+      <div className={`pcp ${pub.waitProceed ? 'tight' : ''}`} data-testid={tid}>
+        <div className="cphead">{head}</div>
+        <div className="ph2">{sub}</div>
+        <PBigCard c={card} cls={r.correct || thief ? 'good' : 'bad'} />
+        <PhoneDrinkBanner pub={pub} me={me} send={send} />
+        <div className="ph2">
+          {/* Wie zelf stal, ziet bovenaan zijn eigen steal; hier hoe het met de beurt afliep. */}
+          {mySteal && !r.correct && `${active.name} zat mis${thief && thief.id !== me.id ? ` · ${thief.name} stal hem` : ''}. `}
+          {foot}
+        </div>
+        {myGuess && (
+          <div className={`guessres ${myGuess.correct ? 'ok' : ''}`} data-testid={myGuess.correct ? 'gok-goed' : 'gok-mis'}>
+            {myGuess.correct ? 'Jij zat goed 👂' : 'Je gok zat ernaast'}
+          </div>
+        )}
+      </div>
+    );
   const okCls = r.correct || mySteal?.outcome === 'won' ? 'good' : !r.pending && !thief ? 'bad' : '';
   return (
     <div className="full" style={{ justifyContent: 'flex-start', paddingTop: 40 }} data-testid={tid}>
@@ -1198,6 +1217,28 @@ function DrinkOverview({ pub }: { pub: PublicState }) {
   );
 }
 
+/** Onderbalk tijdens de pauze van 10 s (geen slokken): alleen de host kan eerder doorgaan. */
+function CardPauseAct({ pub, isHost, send, busy, offset }: { pub: PublicState; isHost: boolean; send: Send; busy: Busy; offset: number }) {
+  const left = useCountdown(pub.deadline, offset);
+  const txt = left === null ? 'Zo verder' : `Verder over ${left} s`;
+  if (!isHost)
+    return (
+      <div className="cpwait num" data-testid="aftelling">
+        {txt}
+      </div>
+    );
+  return (
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div className="cpwait num" data-testid="aftelling">
+        {txt}
+      </div>
+      <button className="pbtn" style={{ flex: '0 0 64px', fontSize: 22 }} onClick={() => send('proceed')} disabled={busy.proceed} data-testid="doorgaan">
+        Doorgaan ▶
+      </button>
+    </div>
+  );
+}
+
 /** Onderbalk als het scherm op "Doorgaan" wacht: host krijgt de knop, de rest een wachtregel. */
 function ProceedAct({ pub, isHost, send, busy }: { pub: PublicState; isHost: boolean; send: Send; busy: Busy }) {
   if (!isHost)
@@ -1207,7 +1248,7 @@ function ProceedAct({ pub, isHost, send, busy }: { pub: PublicState; isHost: boo
       </button>
     );
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className={pub.cardPause ? 'cpact' : ''} style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div className="ph2" style={{ marginTop: 0, textAlign: 'center' }}>
         Iedereen klaar met drinken? Jij bepaalt wanneer het verder gaat.
       </div>
@@ -1221,7 +1262,7 @@ function ProceedAct({ pub, isHost, send, busy }: { pub: PublicState; isHost: boo
 
 // ---------------- titel + artiest: oordeel van de host ----------------
 
-function ObjectionPhone(props: { pub: PublicState; me: PublicPlayer; send: Send; busy: Busy; common: Common; isHost: boolean }) {
+function ObjectionPhone(props: { pub: PublicState; me: PublicPlayer; send: Send; busy: Busy; common: Common; isHost: boolean; offset: number }) {
   const { body, act } = useObjection(props);
   return (
     <Shell {...props.common} act={act ?? undefined}>
@@ -1230,7 +1271,43 @@ function ObjectionPhone(props: { pub: PublicState; me: PublicPlayer; send: Send;
   );
 }
 
-function useObjection({ pub, me, send, busy, isHost }: { pub: PublicState; me: PublicPlayer; send: Send; busy: Busy; isHost: boolean }) {
+/** Uitslag van het oordeel, met het grote kaartje (elke telefoon, ook toeschouwers). */
+function JudgeResult({ pub, me, send }: { pub: PublicState; me: { id: string; members?: string[] }; send?: Send }) {
+  const o = pub.objection!;
+  const r = pub.reveal!;
+  const res = o.result!;
+  const nameOf = (id: string | null) => (id === me.id ? 'jij' : (pub.players.find((x) => x.id === id)?.name ?? '?'));
+  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  const keep = o.mode === 'keep';
+  const got = r.correct ? r.playerId : r.stolenBy;
+  const ok = keep ? got !== null : res.ok;
+  const mine = o.playerId === me.id;
+  let txt: string;
+  if (keep) txt = got ? (got === me.id ? 'De kaart is voor jou!' : `${nameOf(got)} krijgt de kaart`) : 'De kaart gaat weg.';
+  else if (mine) txt = res.ok ? (res.awarded ? '+1 token voor jou!' : 'Goed, maar je zit al op 5 tokens (max).') : 'Geen token deze keer.';
+  else txt = res.ok ? `${nameOf(o.playerId)} ${res.awarded ? 'krijgt +1 token' : 'zat al op 5 tokens'}` : `Titel + artiest fout: geen token voor ${nameOf(o.playerId)}`;
+  const placed = r.correct || (r.placeCorrect && (r.yearCorrect ?? true) && !r.flipped);
+  const yearMiss = r.level === 'expert' && r.placeCorrect && r.yearCorrect === false;
+  const steal = r.steals.find((x) => x.playerId === me.id);
+  return (
+    <div className={`pcp ${pub.waitProceed ? 'tight' : ''}`} data-testid="oordeel-uitslag">
+      <div className="cphead" style={{ color: ok ? 'var(--mint)' : 'var(--rood)' }}>
+        <div>{ok ? '✓' : '✕'}</div>
+        <div style={{ fontWeight: 900 }}>{ok ? 'Goedgekeurd' : 'Afgekeurd'}</div>
+      </div>
+      <div className="ph2">{txt}</div>
+      <PBigCard c={{ songId: r.song.id, year: r.song.year, title: r.song.title, artist: r.song.artist }} cls={got ? 'good' : 'bad'} />
+      <PhoneDrinkBanner pub={pub} me={me} send={send} />
+      <div className="ph2" data-testid="plaatsing">
+        {cap(nameOf(r.playerId))} {placed ? 'legde de kaart goed ✓' : yearMiss ? 'had de plek goed, maar het jaar mis ✕' : 'zat mis ✕'}
+        {!keep && r.stolenBy ? ` · gestolen door ${nameOf(r.stolenBy)}` : ''}
+        {steal ? ` · jouw steal: ${steal.outcome === 'won' ? 'gelukt ✓' : steal.outcome === 'refund' ? 'token terug' : 'token kwijt ✕'}` : ''}
+      </div>
+    </div>
+  );
+}
+
+function useObjection({ pub, me, send, busy, isHost, offset }: { pub: PublicState; me: PublicPlayer; send: Send; busy: Busy; isHost: boolean; offset: number }) {
   const o = pub.objection!;
   const r = pub.reveal!;
   const p = pub.players.find((x) => x.id === o.playerId)!;
@@ -1244,34 +1321,13 @@ function useObjection({ pub, me, send, busy, isHost }: { pub: PublicState; me: P
   ];
   const who = rows.map((x) => (x.id === me.id ? 'jij' : x.name)).join(' en ');
   if (o.result) {
-    const res = o.result;
-    const winner = keep ? (r.correct ? p : r.stolenBy ? pub.players.find((x) => x.id === r.stolenBy) : null) : null;
-    const ok = keep ? Boolean(winner) : res.ok;
-    let txt: string;
-    if (keep) txt = winner ? (winner.id === me.id ? 'De kaart is voor jou!' : `${winner.name} krijgt de kaart`) : 'De kaart gaat weg.';
-    else
-      txt =
-        p.id === me.id
-          ? res.ok
-            ? res.awarded
-              ? '+1 token voor jou!'
-              : 'Goed, maar je zit al op 5 tokens (max).'
-            : 'Geen token deze keer.'
-          : res.ok
-            ? `${p.name} ${res.awarded ? 'krijgt +1 token' : 'zat al op 5 tokens'}`
-            : `Titel + artiest fout: geen token voor ${p.name}`;
     return {
-      body: (
-        <div className="full" style={{ justifyContent: 'flex-start', paddingTop: 30 }} data-testid="oordeel-uitslag">
-          <div style={{ fontSize: 52, color: ok ? 'var(--mint)' : 'var(--rood)' }}>{ok ? '✓' : '✕'}</div>
-          <div style={{ fontSize: 40, fontWeight: 900, lineHeight: 1.1, color: ok ? 'var(--mint)' : 'var(--rood)' }}>{ok ? 'Goedgekeurd' : 'Afgekeurd'}</div>
-          <div className="ph2" style={{ marginTop: 10 }}>
-            {txt}
-          </div>
-          <PhoneDrinkBanner pub={pub} me={me} send={send} />
-        </div>
+      body: <JudgeResult pub={pub} me={me} send={send} />,
+      act: pub.waitProceed ? (
+        <ProceedAct pub={pub} isHost={isHost} send={send} busy={busy} />
+      ) : (
+        <CardPauseAct pub={pub} isHost={isHost} send={send} busy={busy} offset={offset} />
       ),
-      act: pub.waitProceed ? <ProceedAct pub={pub} isHost={isHost} send={send} busy={busy} /> : null,
     };
   }
   if (!isHost) {
@@ -1737,6 +1793,7 @@ function SpectatorApp({ pub, sp, send, toast, net, back }: { pub: PublicState; s
     return <OthersTurn pub={pub} me={me} active={active} send={send} common={common} spectator />;
   let body: ReactNode;
   if (pub.phase === 'reveal' && pub.reveal && active) body = <Result pub={pub} me={me} active={active} />;
+  else if (pub.phase === 'objection' && pub.objection?.result && pub.reveal) body = <JudgeResult pub={pub} me={me} />;
   else if (pub.phase === 'standings') body = <StandingsPhone pub={pub} me={me} />;
   else
     body = (
@@ -1907,9 +1964,10 @@ export default function PhoneApp() {
     case 'reveal':
       if (p.reveal && active) body = <Result pub={p} me={me} active={active} send={ph.send} />;
       if (p.waitProceed) act = <ProceedAct pub={p} isHost={isHost} send={ph.send} busy={ph.busy} />;
+      else if (p.cardPause) act = <CardPauseAct pub={p} isHost={isHost} send={ph.send} busy={ph.busy} offset={ph.offset} />;
       break;
     case 'objection':
-      if (p.objection && p.reveal) return <ObjectionPhone pub={p} me={me} send={ph.send} busy={ph.busy} common={common} isHost={isHost} />;
+      if (p.objection && p.reveal) return <ObjectionPhone pub={p} me={me} send={ph.send} busy={ph.busy} common={common} isHost={isHost} offset={ph.offset} />;
       break;
     case 'standings':
       body = <StandingsPhone pub={p} me={me} send={ph.send} />;

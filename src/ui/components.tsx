@@ -1,5 +1,5 @@
 // Gedeelde bouwstenen in de stijl van de mockup.
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import type { Card } from '../game/types';
 import type { PublicPlayer } from '../game/public';
@@ -167,6 +167,49 @@ export function TvCard({ c, w = 200, cls = '', style }: { c: Card; w?: number; c
   );
 }
 
+/** Verkleint de inhoud (zoom, tekst loopt opnieuw om) tot alles in de ouder past: niets wordt afgekapt. */
+export function FitBox({ children, className = '', min = 0.4 }: { children: ReactNode; className?: string; min?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const fit = useRef(() => {
+    const el = ref.current;
+    const box = el?.parentElement;
+    if (!el || !box) return;
+    for (let k = 1; k >= min; k -= 0.04) {
+      el.style.setProperty('zoom', String(k));
+      const a = el.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      if (a.height <= b.height + 0.5 && el.scrollWidth <= el.clientWidth + 1) break;
+    }
+  });
+  useLayoutEffect(() => fit.current());
+  useEffect(() => {
+    void document.fonts?.ready.then(() => fit.current());
+  }, []);
+  return (
+    <div ref={ref} className={className}>
+      {children}
+    </div>
+  );
+}
+
+/** Groot kaartje op de tv tijdens de pauze na de onthulling. */
+export function TvBigCard({ c, ok }: { c: Card; ok: boolean }) {
+  const [b, l] = band(c.year);
+  return (
+    <div className={`bigcard ${ok ? 'good' : 'bad'}`} style={{ ['--band' as string]: b }} data-testid="tv-groot-kaartje">
+      <div className="bb">{l}</div>
+      <div className="by num">{c.year}</div>
+      <div className="bt">
+        <FitBox>
+          <b>{c.title}</b>
+          <span>{c.artist}</span>
+        </FitBox>
+      </div>
+      <div className={`mark ${ok ? 'ok' : 'no'}`}>{ok ? '✓' : '✕'}</div>
+    </div>
+  );
+}
+
 export function Eq({ style }: { style?: CSSProperties }) {
   return (
     <div className="eq" style={style}>
@@ -267,6 +310,21 @@ export function PCard({ c, cls = '' }: { c: Card; cls?: string }) {
         <b>{c.title}</b>
         <span>{c.artist}</span>
       </div>
+      {/\bgood\b/.test(cls) && <div className="pmark ok">✓</div>}
+      {/\bbad\b/.test(cls) && <div className="pmark no">✕</div>}
+    </div>
+  );
+}
+
+/** Groot kaartje op de telefoon; groeit mee met lange titels. */
+export function PBigCard({ c, cls = '' }: { c: Card; cls?: string }) {
+  const [b, l] = band(c.year);
+  return (
+    <div className={`pbigcard ${cls}`} style={{ ['--band' as string]: b }} data-testid="groot-kaartje">
+      <div className="bb">{l}</div>
+      <div className="by num">{c.year}</div>
+      <b className={c.title.length > 34 ? 'long' : ''}>{c.title}</b>
+      <span>{c.artist}</span>
       {/\bgood\b/.test(cls) && <div className="pmark ok">✓</div>}
       {/\bbad\b/.test(cls) && <div className="pmark no">✕</div>}
     </div>

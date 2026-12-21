@@ -265,6 +265,8 @@ export interface GameState {
   objection: Objection | null;
   /** Er zijn slokken: het scherm wacht (zonder timer) tot de host "Doorgaan" tikt. */
   waitProceed: boolean;
+  /** Pauze na de onthulling: het kaartje staat groot in beeld (met 10 s-timer, of wachtend bij slokken). */
+  cardPause: boolean;
   lastBuy: { playerId: string; card: Card } | null;
   /** Resterende tijd van de fase tijdens een pauze. */
   pausedRemaining: number | null;
