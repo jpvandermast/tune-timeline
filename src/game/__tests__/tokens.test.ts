@@ -228,7 +228,7 @@ describe('uitkomsten van stelen', () => {
     sim.intent(active, 'lock');
     sim.intent(others[0], 'steal', { slot: 1 });
     sim.intent(others[1], 'pass');
-    sim.advance(5000); // onthulling voorbij
+    sim.revealOver(); // onthulling voorbij
     expect(sim.state.phase).toBe('winner');
     expect(sim.state.winnerId).toBe(others[0]);
   });
@@ -462,12 +462,12 @@ describe('titel + artiest: claim en het oordeel van de host (ronde 01)', () => {
     r.sim.advance(5000);
     expect(r.sim.state.phase).not.toBe('objection');
   });
-  it('na Bevestigen (zonder slokken) volgt na de korte uitslag-timer de volgende beurt', () => {
+  it('na Bevestigen (zonder slokken) volgt na 10 s de volgende beurt', () => {
     const { sim } = claimed(3);
     verdict(sim, true);
     expect(sim.state.waitProceed).toBe(false);
     expect(sim.state.deadline).not.toBeNull();
-    sim.advance(2500);
+    sim.advance(10_000);
     expect(['turnStart', 'standings']).toContain(sim.state.phase);
   });
 });

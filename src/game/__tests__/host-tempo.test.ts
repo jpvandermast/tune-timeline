@@ -105,7 +105,7 @@ describe('A. Doorgaan pas als de host klikt (als er slokken zijn)', () => {
     const { sim, active, others } = lastTurnOfRound(true);
     lockAndReveal(sim, active, others, 1); // goed, geen slokken bij de onthulling
     expect(sim.state.drinks).toEqual([]);
-    sim.advance(5000);
+    sim.revealOver();
     expect(sim.state.phase).toBe('standings');
     expect(sim.state.drinks.some((d) => /Laatste plek|Gelijke stand/.test(d.reason))).toBe(true);
     expect(sim.state).toMatchObject({ waitProceed: true, deadline: null });
@@ -114,10 +114,10 @@ describe('A. Doorgaan pas als de host klikt (als er slokken zijn)', () => {
     sim.intent('p0', 'proceed');
     expect(sim.state.phase).toBe('turnStart');
   });
-  it('A3: zonder drankspel gaat alles vanzelf door (onthulling 5 s, tussenstand 6 s)', () => {
+  it('A3: zonder drankspel gaat alles vanzelf door (onthulling + 10 s kaartje, tussenstand 6 s)', () => {
     const { sim, active, others } = lastTurnOfRound(false);
     lockAndReveal(sim, active, others, 3); // mis
-    sim.advance(5000);
+    sim.revealOver();
     expect(sim.state.phase).toBe('standings');
     expect(sim.state.waitProceed).toBe(false);
     expect(sim.state.deadline).not.toBeNull();
@@ -128,18 +128,18 @@ describe('A. Doorgaan pas als de host klikt (als er slokken zijn)', () => {
     const { sim, active, others } = placing({ n: 4 });
     lockAndReveal(sim, active, others, 1);
     expect(sim.state.drinks).toEqual([]);
-    sim.advance(5000);
+    sim.revealOver();
     expect(['turnStart', 'standings']).toContain(sim.state.phase);
     expect(sim.state.waitProceed).toBe(false);
   });
-  it('A3: na een goed oordeel zonder slokken: korte uitslag-timer, geen wachten', () => {
+  it('A3: na een goed oordeel zonder slokken: 10 s uitslag, geen wachten', () => {
     const { sim, active, others } = placing({ n: 4, drinking: false });
     lockAndReveal(sim, active, others, 1, true);
     sim.advance(5000);
     sim.intent('p0', 'judge', { ok: true });
     sim.intent('p0', 'confirmJudge');
     expect(sim.state.waitProceed).toBe(false);
-    sim.advance(2500);
+    sim.advance(10_000);
     expect(['turnStart', 'standings']).toContain(sim.state.phase);
   });
   it('A4: Doorgaan mag terwijl uitdelen nog openstaat; uitdelen kan tijdens het wachten', () => {
@@ -325,7 +325,7 @@ describe('C. Noodknop en randgevallen', () => {
     expect(b.sim.state).toMatchObject({ phase: 'objection', deadline: null, objection: { open: true, verdict: false } });
     const c = lastTurnOfRound(true);
     lockAndReveal(c.sim, c.active, c.others, 1);
-    c.sim.advance(5000);
+    c.sim.revealOver();
     c.sim.send({ type: 'resume' });
     expect(c.sim.state).toMatchObject({ phase: 'standings', waitProceed: true, deadline: null });
   });
@@ -363,7 +363,7 @@ describe('C. Noodknop en randgevallen', () => {
   it('C3: late instapper tijdens het wachten: wachten blijft', () => {
     const { sim, active, others } = lastTurnOfRound(true);
     lockAndReveal(sim, active, others, 1);
-    sim.advance(5000);
+    sim.revealOver();
     expect(sim.state.phase).toBe('standings');
     sim.join('laat', 'Laat', 5);
     expect(sim.state.players.some((p) => p.id === 'laat')).toBe(true);

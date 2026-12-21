@@ -104,6 +104,7 @@ export function createGame(opts: {
     notice: null,
     objection: null,
     waitProceed: false,
+    cardPause: false,
     lastBuy: null,
     pausedRemaining: null,
     songsPlayed: 0,
@@ -128,6 +129,8 @@ export function migrate(s: GameState): GameState {
   out.players = out.players.map((p) => ({ ...p, stats: { ...newStats(), ...p.stats } }));
   if (out.turn) out.turn = { ...newTurn(out.turn.playerId), ...out.turn };
   out.waitProceed = Boolean(s.waitProceed);
+  // Van vóór ronde 03: een uitslag die al op het scherm stond, krijgt ook het grote kaartje.
+  out.cardPause = s.cardPause ?? ((s.phase === 'reveal' && out.waitProceed) || (s.phase === 'objection' && Boolean(s.objection?.result)));
   if (out.objection && !('verdict' in out.objection)) {
     // Oud stem-bezwaar (van vóór ronde 01): omzetten naar een open host-oordeel.
     const o = out.objection as Objection;
@@ -576,6 +579,7 @@ function setPhase(s: GameState, phase: GameState['phase'], durationMs: number | 
   s.phaseStartedAt = s.now;
   s.deadline = durationMs === null ? null : s.now + scaled(s, durationMs);
   s.waitProceed = false;
+  s.cardPause = false;
 }
 
 /** Drankspel aan en er staan slokken op het scherm (drinken, uitdelen, iedereen). */
@@ -590,6 +594,15 @@ function holdOrTimer(s: GameState, phase: GameState['phase'], ms: number) {
     s.waitProceed = true;
   } else setPhase(s, phase, ms);
 }
+
+/** Groot kaartje: óf 10 seconden, óf (bij slokken) wachten op "Doorgaan". Nooit allebei. */
+function startCardPause(s: GameState, phase: 'reveal' | 'objection') {
+  holdOrTimer(s, phase, TIMES.cardPause);
+  s.cardPause = true;
+}
+
+/** Komt er na deze onthulling nog een oordeel van de host over titel + artiest? */
+const needsJudge = (r: GameState['reveal']) => Boolean(r && (r.level === 'original' ? r.claim : r.pending));
 
 function placeMs(s: GameState) {
   return s.settings.placeSeconds ? s.settings.placeSeconds * 1000 : null;
@@ -629,7 +642,8 @@ function tick(s: GameState, fx: Effect[]) {
       resolve(s, fx);
       break;
     case 'reveal':
-      afterReveal(s, fx);
+      if (s.cardPause) endTurn(s, fx);
+      else afterReveal(s, fx);
       break;
     case 'objection':
       // Een open oordeel heeft geen deadline: het wacht op Bevestigen van de host.
@@ -643,12 +657,13 @@ function tick(s: GameState, fx: Effect[]) {
 
 function resume(s: GameState, fx: Effect[]) {
   const hold = s.waitProceed;
+  const card = s.cardPause;
   const durations: Partial<Record<GameState['phase'], number | null>> = {
     deal: dealMs(s),
     turnStart: s.turn?.waiting ? TIMES.absent : TIMES.turnStart,
     stealing: TIMES.steal,
-    reveal: hold ? null : TIMES.reveal,
-    objection: s.objection?.open || hold ? null : TIMES.objectionResult,
+    reveal: hold ? null : card ? TIMES.cardPause : revealMs(s),
+    objection: s.objection?.open || hold ? null : TIMES.cardPause,
     standings: hold ? null : TIMES.standings,
     placing: placeMs(s),
   };
@@ -656,12 +671,15 @@ function resume(s: GameState, fx: Effect[]) {
   const slot = s.turn?.slot ?? null;
   setPhase(s, s.phase, durations[s.phase] ?? null);
   s.waitProceed = hold; // wachten op "Doorgaan" blijft na herladen van de tv
+  s.cardPause = card;
   if ((s.phase === 'placing' || s.phase === 'stealing') && s.turn?.song) {
     s.turn.playing = s.phase === 'stealing';
     s.turn.slot = slot;
     fx.push({ type: 'play', song: s.turn.song });
   }
 }
+
+const revealMs = (s: GameState) => (needsJudge(s.reveal) ? TIMES.reveal : TIMES.revealAnim);
 
 /** Bij een loting staat het deelscherm wat langer. */
 const dealMs = (s: GameState) => (s.dealInfo?.random ? TIMES.dealDraw : TIMES.deal);
@@ -1035,7 +1053,7 @@ function resolve(s: GameState, fx: Effect[]) {
 
 /** Onthullings-effecten: muziek zachter, trommelroffel 1,2 s, flip, dan de uitslag. */
 function revealFx(s: GameState, fx: Effect[], result: 'good' | 'bad' | 'kassa' | null) {
-  setPhase(s, 'reveal', TIMES.reveal);
+  setPhase(s, 'reveal', revealMs(s));
   fx.push({ type: 'volume', level: 0.3 });
   fx.push({ type: 'sound', sound: 'drum' });
   fx.push({ type: 'sound', sound: 'swish', delayMs: 1200 });
@@ -1122,13 +1140,7 @@ function afterReveal(s: GameState, fx: Effect[]) {
     openObjection(s, r.playerId, 'earn', null);
     return;
   }
-  if (hasSips(s)) {
-    // Slokken op het scherm: blijven staan tot de host "Doorgaan" tikt.
-    s.deadline = null;
-    s.waitProceed = true;
-    return;
-  }
-  endTurn(s, fx);
+  startCardPause(s, 'reveal');
 }
 
 function notHost(s: GameState, p: Player, fx: Effect[]) {
@@ -1155,9 +1167,9 @@ function confirmJudge(s: GameState, host: Player | null, fx: Effect[]) {
   closeObjection(s, fx);
 }
 
-/** Host tikt "Doorgaan": verder naar de volgende beurt of de volgende ronde. */
+/** Host tikt "Doorgaan": verder naar de volgende beurt of de volgende ronde. Mag ook tijdens de 10 seconden. */
 function proceed(s: GameState, host: Player | null, fx: Effect[]) {
-  if (!s.waitProceed) return;
+  if (!s.waitProceed && !s.cardPause) return;
   if (s.phase === 'standings') {
     beginTurn(s, fx);
   } else if (s.phase === 'reveal' || (s.phase === 'objection' && !s.objection?.open)) {
@@ -1174,7 +1186,7 @@ function closeObjection(s: GameState, fx: Effect[]) {
     if (o.extra) o.extra.ok = Boolean(o.extra.verdict);
     o.result = { ok, awarded: false, maxed: false };
     settlePro(s, fx);
-    holdOrTimer(s, 'objection', TIMES.objectionResult);
+    startCardPause(s, 'objection');
     return;
   }
   const p = byId(s, o.playerId);
@@ -1200,7 +1212,7 @@ function closeObjection(s: GameState, fx: Effect[]) {
       fx.push({ type: 'sound', sound: 'cheers', delayMs: 250 });
     }
   }
-  holdOrTimer(s, 'objection', TIMES.objectionResult);
+  startCardPause(s, 'objection');
 }
 
 /** Pro/Expert: de host heeft bevestigd; nu pas gaat de kaart naar iemand (of weg). */
@@ -1473,7 +1485,7 @@ function flipClaim(s: GameState, host: Player, fx: Effect[]) {
     if (!maxed) p.tokens = addTokens(p.tokens, 1);
     o.result = { ok: true, awarded: !maxed, maxed };
   }
-  if (!s.waitProceed) s.deadline = s.now + scaled(s, TIMES.objectionResult);
+  if (!s.waitProceed) s.deadline = s.now + scaled(s, TIMES.cardPause);
 }
 
 function removePlayer(s: GameState, host: Player, target: string, fx: Effect[]) {
@@ -1524,6 +1536,7 @@ function toLobby(s: GameState, fx: Effect[]) {
   s.winnerId = null;
   s.objection = null;
   s.waitProceed = false;
+  s.cardPause = false;
   s.lastBuy = null;
   s.paused = false;
   s.pausedBy = null;

@@ -711,3 +711,68 @@ input{font:inherit;color:inherit}
 .psip em{font-style:normal;color:var(--amber)}
 .psip > span{font:700 18px var(--disp);color:var(--amber);white-space:nowrap}
 .psip.me{background:rgba(255,178,63,.2);box-shadow:inset 0 0 0 2px var(--amber)}
+
+/* ---- ronde 03: pauze met groot kaartje na de onthulling ---- */
+.cardpause{position:absolute;left:90px;right:60px;top:206px;height:706px;display:flex;gap:80px;align-items:stretch;animation:fadein .35s ease both}
+.bigcard{position:relative;flex:0 0 560px;background:var(--papier);color:var(--inkt);border-radius:30px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.bigcard.good{box-shadow:0 0 0 8px var(--mint),0 0 70px rgba(52,224,143,.5)}
+.bigcard.bad{box-shadow:0 0 0 8px var(--rood),0 0 70px rgba(255,77,94,.4)}
+.bigcard .bb{align-self:stretch;height:84px;border-radius:30px 30px 0 0;background:var(--band);display:grid;place-items:center;font:700 40px var(--disp);color:rgba(0,0,0,.6);letter-spacing:.06em}
+.bigcard .by{font:700 210px/1 var(--disp);margin-top:26px;letter-spacing:-.02em}
+.bigcard .bt{flex:1;min-height:0;align-self:stretch;margin:18px 34px 30px;display:flex;align-items:center}
+.bigcard .bt > div{width:100%}
+.bigcard .bt b{display:block;font:700 66px/1.08 var(--disp)}
+.bigcard .bt span{display:block;font-size:48px;font-weight:700;line-height:1.15;color:#5b5378;margin-top:16px}
+.bigcard .mark{position:absolute;right:-26px;top:-26px;width:84px;height:84px;border-radius:50%;display:grid;place-items:center;font:700 52px var(--disp);color:var(--inkt)}
+.bigcard .mark.ok{background:var(--mint)}.bigcard .mark.no{background:var(--rood);color:#fff}
+.cpside{flex:1;min-width:0;display:flex;align-items:center}
+.cpin{width:100%;display:flex;flex-direction:column;gap:24px;overflow-wrap:break-word}
+.tv .cardpause .result.pop,.tv .cardpause .reveal-sub{animation:none !important}
+.cardpause .result{line-height:1.05}
+.cardpause .sub{font-size:36px;line-height:1.3;color:var(--gedempt);font-weight:600}
+.cpline{font-size:32px;font-weight:700;color:var(--gedempt)}
+.cpline:empty{display:none}
+.cpjudge{font-size:84px;font-weight:900;line-height:1.1}
+.cpplace{font-size:36px;font-weight:800;line-height:1.3}
+.cpplace.ok{color:var(--mint)}.cpplace.no{color:var(--rood)}
+.cpsteals{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;font-size:28px;font-weight:700;color:var(--gedempt)}
+.cpsteal{display:flex;align-items:center;gap:8px;padding:6px 16px 6px 8px;border-radius:999px;background:var(--pruim);border:2px solid var(--schemer);color:var(--creme);font-size:26px;white-space:nowrap}
+.cpsteal small{font-size:20px;color:var(--gedempt)}
+.cpsteal.won{border-color:var(--mint)}.cpsteal.lost{border-color:var(--rood)}.cpsteal.refund{border-color:var(--amber)}
+.drinkbar.flow{position:static;justify-content:flex-start}
+.tv .bottombar .cpcount .timer{flex:1;min-width:0}
+.tv .bottombar .cpcount b{font-size:44px;display:inline-block;min-width:54px;text-align:center;vertical-align:-4px}
+.pcp{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
+.pcp .ph2{margin-top:0}
+.pcp .pdrink-wrap,.pcp .guessres{margin-top:0}
+.pcp .cphead{display:flex;align-items:center;justify-content:center;gap:10px}
+.pcp .cphead > div{font-size:30px !important;line-height:1.1 !important}
+.pbigcard{position:relative;width:100%;background:var(--papier);color:var(--inkt);border-radius:20px;padding-bottom:18px;margin:6px 0;overflow-wrap:anywhere}
+.pbigcard.good{box-shadow:0 0 0 4px var(--mint)}.pbigcard.bad{box-shadow:0 0 0 4px var(--rood)}
+.pbigcard .bb{height:30px;border-radius:20px 20px 0 0;background:var(--band);display:grid;place-items:center;font:700 16px var(--disp);color:rgba(0,0,0,.6)}
+.pbigcard .by{font:700 82px/1 var(--disp);margin-top:10px}
+.pbigcard b{display:block;font:700 29px/1.12 var(--disp);margin-top:8px;padding:0 16px}
+.pbigcard b.long{font-size:23px}
+.pbigcard > span{display:block;font-size:21px;font-weight:700;color:#5b5378;margin-top:6px;padding:0 16px;line-height:1.2}
+.pbigcard .pmark{position:absolute;right:12px;top:42px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font:700 21px var(--disp)}
+.pbigcard .pmark.ok{background:var(--mint);color:var(--inkt)}.pbigcard .pmark.no{background:var(--rood);color:#fff}
+.cpwait{width:100%;text-align:center;font-size:19px;font-weight:800;color:var(--gedempt);padding:6px 0}
+/* Met slokken: kleiner, zodat kaartje, eigen slokken en de hostknop samen passen */
+.pcp.tight{gap:7px}
+.pcp.tight .ph2{font-size:15px}
+.pcp.tight .pbigcard{padding-bottom:12px;margin:4px 0}
+.pcp.tight .pbigcard .bb{height:22px;font-size:13px}
+.pcp.tight .pbigcard .by{font-size:62px;margin-top:6px}
+.pcp.tight .pbigcard b{font-size:25px;margin-top:4px}
+.pcp.tight .pbigcard b.long{font-size:20px}
+.pcp.tight .pbigcard > span{font-size:18px;margin-top:4px}
+.pcp.tight .pbigcard .pmark{top:32px}
+.pcp.tight .pdrink-wrap{gap:6px}
+.pcp.tight .pdrink{padding:7px 12px;border-radius:14px}
+.pcp.tight .pdrink-h{font-size:19px}
+.pcp.tight .pdrink-s{font-size:13px;margin-top:1px}
+.pcp.tight .pgive-btns{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px}
+.pcp.tight .pgive-btn{min-width:0;padding:4px 10px 4px 5px;font-size:14px;height:38px;text-align:left;line-height:1.05}
+.pcp.tight .pgive-btn span{min-width:0;overflow-wrap:anywhere}
+.cpact .ph2{font-size:13px;line-height:1.2}
+.cpact .pdover{max-height:80px}

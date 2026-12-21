@@ -5,7 +5,7 @@ Online muziektijdlijn-feestspel voor 2–10 spelers. De pc aan de tv is het bord
 - Live: https://tune-timeline.vercel.app (tv: `/tv`, meedoen: `/speel`)
 - Ontwerp en voorbereiding: [`docs/`](docs/) — bron van waarheid is `docs/concept-v2/CONCEPT.md`, het uiterlijk staat in `docs/concept-v2/mockups/index.html`.
 
-## Stand: fase 3 + ronde 01 + ronde 02 (drankniveaus, slokkenoverzicht, willekeurige beginner)
+## Stand: fase 3 + ronde 01 + ronde 02 + ronde 03 (pauze met groot kaartje)
 
 Werkt:
 - **Fase 1, kernspel:** lobby met QR-code en code, startkaarten (uniek jaar 1960–2015; de oudste begint, of de tv loot, zie ronde 02), beurtstart, nummer speelt, live plaatsen, vastzetten, onthulling, tussenstand, winnaar, "Nog een potje". Telefoons herverbinden; de tv bewaart het spel ("Muziek hervatten"). Nummer speelt niet → ander nummer.
@@ -26,7 +26,7 @@ Werkt:
 ### Ronde 01: de host bepaalt het tempo en het oordeel (`docs/r01-1-eisen.md`)
 
 - **Titel + artiest beoordeelt alleen de host** (de eerste speler in de lobby, die ook "Begrepen" en het hostmenu bedient). Het stemmen met "Fout!"/"Klopt" door alle spelers is weg. Na de onthulling ziet de host op de telefoon de echte titel en artiest, kiest **Goed** of **Fout** (wisselen mag) en tikt **Bevestigen**; pas dan telt het. Er loopt geen timer: het scherm wacht. Original: goed = +1 token (max 5), fout = geen token (+ 1 slok "Titel/artiest fout!" bij drankspel). Pro/Expert: het oordeel beslist over de kaart; bij een goede steler beoordeelt de host twee rijen en bevestigt één keer. De host beoordeelt ook zijn eigen beurt. Andere telefoons zien "Wachten tot Josse titel + artiest beoordeelt…".
-- **Doorgaan bij slokken:** staat drankspel aan en staan er slokken op het scherm (drinken, uitdelen, iedereen) na een beurt of in de tussenstand ("Laatste plek", "Gelijke stand"), dan gaat het spel pas verder als de host **Doorgaan** tikt. De host ziet een overzicht van alle slokken; de anderen zien "Wachten tot Josse doorgaat…". Uitdelen kan tijdens het wachten nog; Doorgaan mag ook als nog niet alles is uitgedeeld (niet-uitgedeelde slokken vervallen zoals voorheen). Geen slokken of drankspel uit: alles gaat vanzelf door zoals eerst (onthulling 5 s, uitslag 2,5 s, tussenstand 6 s).
+- **Doorgaan bij slokken:** staat drankspel aan en staan er slokken op het scherm (drinken, uitdelen, iedereen) na een beurt of in de tussenstand ("Laatste plek", "Gelijke stand"), dan gaat het spel pas verder als de host **Doorgaan** tikt. De host ziet een overzicht van alle slokken; de anderen zien "Wachten tot Josse doorgaat…". Uitdelen kan tijdens het wachten nog; Doorgaan mag ook als nog niet alles is uitgedeeld (niet-uitgedeelde slokken vervallen zoals voorheen). Geen slokken of drankspel uit: alles gaat vanzelf door (na de onthulling of het oordeel 10 s, zie ronde 03; tussenstand 6 s).
 - **Tv als noodknop:** de tv toont "Wachten op Josse" onderin (in plaats van de tijdbalk) met dezelfde knoppen: Goed/Fout, "Bevestigen (tv)" en "Doorgaan (tv)". Die werken alleen op de tv-pagina zelf; een telefoon kan ze niet sturen. Een gewone speler die "judge", "confirmJudge" of "proceed" stuurt, wordt door de spelmotor genegeerd ("Dat beslist Josse (de host).").
 - Het wachten overleeft pauze, tv herladen ("Muziek hervatten"), herverbinden, "Ik speelde al", late instappers en wegvallende spelers. Een host wisselen bestaat niet in de app; met "Ik speelde al" krijgt de nieuwe telefoon van de host de knoppen.
 
@@ -35,6 +35,14 @@ Werkt:
 - **Drankspel: Uit, Medium, Veel of Extreem** (host, in de lobby). Alle aantallen staan in één tabel: `SIPS` in `src/game/rules.ts`. De uitleg in de lobby en op het uitleg-scherm leest dezelfde tabel. Bij Extreem staat er "Water of overslaan mag altijd". Een bewaard spel van vóór deze ronde met drankspel aan telt als Medium (bewust lichter dan eerst).
 - **Slokkenlijst aan het einde**, meeste slokken bovenaan, met "+ bak" bij wie de bak trekt: op de tv in het eindoverzicht en op elke telefoon (eigen speler of team gemarkeerd). Bij teams geldt het aantal per teamlid.
 - **Wie begint:** oudste kaart (standaard) of willekeurig. Bij willekeurig loot de tv na het delen 2,5 seconde langs de namen. De uitkomst ligt al vast in het bewaarde spel (seed), dus herladen of pauze verandert niets. "Nog een potje" loot opnieuw.
+
+### Ronde 03: pauze met groot kaartje na de onthulling (`docs/r03-1-eisen.md`)
+
+- Na het omdraaien (en vliegen of wegvallen) van de kaart, ruim 3 s, staat het kaartje groot op de tv en op elke telefoon: jaartal, titel en artiest, nooit afgekapt. Daarnaast goed/fout, stelen en slokken.
+- **Geen slokken:** 10 s aftelling op de tv (`TIMES.cardPause`), daarna vanzelf verder. De host kan eerder tikken op **Doorgaan** (of "Doorgaan (tv)").
+- **Wel slokken:** geen timer, het kaartje blijft tot de host doorgaat. Het is altijd óf wachten óf 10 s (`startCardPause` in `src/game/engine.ts`).
+- **Titel + artiest:** eerst het oordeel van de host, daarna dezelfde pauze. Tussenstand en winnaar komen pas na de pauze.
+- Hostpauze: de resterende tijd loopt daarna verder. Tv herladen: het kaartje blijft en de 10 s beginnen opnieuw.
 
 Keuzes die ik zelf maakte (staan niet letterlijk in CONCEPT): late instappers krijgen de start-tokens van het gekozen niveau; in Expert mag een steler ook op de plek van de actieve speler (net als in Pro) en moet een steler ook een jaar kiezen; als een kandidaat-steler in Pro/Expert wordt afgekeurd, gaat de kaart weg (geen tweede stemronde).
 
@@ -61,12 +69,12 @@ Opent je browser om in te loggen bij Spotify (alleen je playlists lezen), haalt 
 ```bash
 npm run build                # typecheck + productiebouw
 npm test                     # spelregels, Spotify-token en jaarbepaling (Vitest)
-npm run e2e                  # schermtests met Playwright: game, tokens, layout (10 spelers), phase3, r01 en r02 (nep-speler)
+npm run e2e                  # schermtests met Playwright: game, tokens, layout (10 spelers), phase3, r01, r02 en r03 (nep-speler)
 RUN_SUPABASE=1 npm run e2e   # ook een test via het echte Supabase Realtime-kanaal
 PW_BASE=https://tune-timeline.vercel.app RUN_SUPABASE=1 npx playwright test e2e/supabase.spec.ts  # tegen de live site
 ```
 
-Screenshots van de schermtests komen in `test-results/screens/` (Playwright maakt die map bij elke run leeg); die van ronde 01 en 02 in `docs/screenshots/r01/` en `docs/screenshots/r02/`.
+Screenshots van de schermtests komen in `test-results/screens/` (Playwright maakt die map bij elke run leeg); die van ronde 01, 02 en 03 in `docs/screenshots/r01/`, `r02/` en `r03/`.
 
 Testhulp met de nep-speler (`/tv?nep=1&net=lokaal`): in de console van de tv `__tt()` (status), `__ttSet(status)`, `__ttDispatch(event)` (bv. `{type:'tvProceed', now: Date.now()}`), `__ttSpotify('weg', 3)` (Spotify valt weg, 3 mislukte pogingen) en `__ttSpotify('auth')` (inlog verlopen). Ronde 01 lokaal proberen: zet in de lobby Drankspel aan, laat iemand "Ik noem titel + artiest" aanzetten en kijk op het tabblad van de host (de eerste speler).
 

@@ -1,5 +1,5 @@
 import { apply, createGame } from '../engine';
-import { PLAYER_COLORS } from '../rules';
+import { PLAYER_COLORS, TIMES } from '../rules';
 import type { Effect, GameEvent, GameState, Song } from '../types';
 
 type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -46,6 +46,11 @@ export class Sim {
   advance(ms: number) {
     this.now += ms;
     return this.send({ type: 'tick' });
+  }
+  /** Onthulling zonder slokken helemaal af: animatie + 10 s groot kaartje (ronde 03). */
+  revealOver() {
+    this.advance(TIMES.revealAnim);
+    return this.advance(TIMES.cardPause);
   }
   /** Laat de tijd lopen tot de volgende fase (max 120 s). */
   until(phase: GameState['phase'], step = 500) {

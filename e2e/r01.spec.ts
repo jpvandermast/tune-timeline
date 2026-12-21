@@ -263,7 +263,7 @@ test('Original + drankspel: host beoordeelt, wisselt, bevestigt, Doorgaan, tv-no
 
   // ---- Beurt 4: drankspel aan maar geen slokken (goed, geen claim) → gaat vanzelf door ----
   await playTurn(tv, phones, names, { correct: true, claim: false });
-  await expect.poll(async () => (await tvState(tv)).phase, { timeout: 12_000 }).toMatch(/turnStart|standings/);
+  await expect.poll(async () => (await tvState(tv)).phase, { timeout: 20_000 }).toMatch(/turnStart|standings/);
   expect((await tvState(tv)).waitProceed).toBe(false);
 
   expect(errors).toEqual([]);
@@ -318,9 +318,9 @@ test('Pro met goede steler: host beoordeelt twee rijen en bevestigt één keer',
   expect(st.players.find((p) => p.name === 'Daan')!.cards).toHaveLength(daanCards + 1); // Daan houdt de kaart
   await expect(daan.getByTestId('oordeel-uitslag')).toContainText('De kaart is voor jou!');
   await tv.screenshot({ path: `${SHOTS}/17-tv-pro-uitslag.png` });
-  // Drankspel uit: korte uitslag-timer, dan vanzelf door.
+  // Drankspel uit: 10 s uitslag (ronde 03), dan vanzelf door.
   expect(st.waitProceed).toBe(false);
-  await expect.poll(async () => (await tvState(tv)).phase, { timeout: 10_000 }).toMatch(/turnStart|standings/);
+  await expect.poll(async () => (await tvState(tv)).phase, { timeout: 15_000 }).toMatch(/turnStart|standings/);
   expect(errors).toEqual([]);
   await context.close();
 });
@@ -348,7 +348,7 @@ test('tv-noodknoppen: Goed/Fout en Bevestigen vanaf de tv als de host weg is', a
   await tv.getByTestId('tv-bevestigen').click();
   await expect.poll(async () => (await tvState(tv)).objection?.result?.ok).toBe(true);
   expect((await tvState(tv)).players.find((p) => p.name === 'Daan')!.tokens).toBe(d0 + 1);
-  await expect.poll(async () => (await tvState(tv)).phase, { timeout: 10_000 }).toMatch(/turnStart|standings/);
+  await expect.poll(async () => (await tvState(tv)).phase, { timeout: 15_000 }).toMatch(/turnStart|standings/);
   expect(errors).toEqual([]);
   await context.close();
 });

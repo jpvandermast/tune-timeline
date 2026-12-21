@@ -77,6 +77,8 @@ export interface PublicState {
   objection: Objection | null;
   /** Er zijn slokken: wacht (zonder timer) tot de host "Doorgaan" tikt. */
   waitProceed: boolean;
+  /** Pauze na de onthulling: het kaartje staat groot in beeld. */
+  cardPause: boolean;
   lastBuy: GameState['lastBuy'];
   /** Voor het hostmenu: kan de uitslag nog omgedraaid worden? */
   canFlipVerdict: boolean;
@@ -143,6 +145,7 @@ export function toPublic(s: GameState): PublicState {
     reclaims: s.reclaims.map((r) => ({ id: r.id, target: r.target })),
     objection: s.phase === 'objection' ? s.objection : null,
     waitProceed: Boolean(s.waitProceed),
+    cardPause: Boolean(s.cardPause),
     lastBuy: s.phase === 'turnStart' ? s.lastBuy : null,
     canFlipVerdict:
       !!r &&

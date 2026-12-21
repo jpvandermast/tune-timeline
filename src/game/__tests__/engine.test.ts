@@ -241,10 +241,10 @@ describe('een beurt', () => {
   it('tussenstand na elke volledige ronde', () => {
     const sim = started(2);
     playTurn(sim, true);
-    sim.advance(5000);
+    sim.revealOver();
     expect(sim.state.phase).toBe('turnStart');
     playTurn(sim, true);
-    sim.advance(5000);
+    sim.revealOver();
     expect(sim.state.phase).toBe('standings');
     expect(sim.state.round).toBe(2);
     sim.advance(6000);
@@ -326,7 +326,7 @@ describe('winnen', () => {
     let guard = 0;
     while (sim.state.phase !== 'winner' && guard++ < 60) {
       playTurn(sim, true);
-      sim.advance(5000);
+      sim.revealOver();
       if (sim.state.phase === 'standings') sim.advance(6000);
     }
     expect(sim.state.phase).toBe('winner');
@@ -343,7 +343,7 @@ describe('winnen', () => {
     sim.start('a');
     while (sim.state.phase !== 'winner') {
       playTurn(sim, true);
-      sim.advance(5000);
+      sim.revealOver();
       if (sim.state.phase === 'standings') sim.advance(6000);
     }
     const playedIds = sim.state.played.map((s) => s.id);
