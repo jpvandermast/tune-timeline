@@ -123,7 +123,7 @@ test('Original + drankspel: host beoordeelt, wisselt, bevestigt, Doorgaan, tv-no
   const phones: Page[] = [];
   for (const n of names) phones.push(await joinPhone(context, tv, n));
   const [host, daan, mila] = phones;
-  await host.getByTestId('drank-aan').click();
+  await host.getByTestId('drank-medium').click();
   await expect.poll(async () => (await tvState(tv)).players.length).toBe(3);
   await host.getByTestId('start').click();
   await host.getByTestId('begrepen').click();

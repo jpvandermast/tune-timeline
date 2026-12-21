@@ -54,7 +54,7 @@ describe('Teams & Drankspel', () => {
     expect(s.drinks).toEqual([]);
   });
 
-  it('geeft 2 slokken bij mis + 1 slok aan iedereen als niemand goed zat', () => {
+  it('geeft op Medium 1 slok bij mis + 1 slok aan iedereen als niemand goed zat', () => {
     let s = createGame({ code: 'ABCD', songs: songs(), seed: 7, now: 1000 });
     s = intent(s, 'p1', 'sec1', { type: 'join', name: 'A', color: '#FFD23F' });
     s = intent(s, 'p2', 'sec2', { type: 'join', name: 'B', color: '#FF4F8B' });
@@ -70,9 +70,9 @@ describe('Teams & Drankspel', () => {
 
     expect(s.phase).toBe('reveal');
     const activeId = s.reveal!.playerId;
-    expect(s.drinks.some((d) => d.kind === 'drink' && d.playerId === activeId && d.sips === 2)).toBe(true);
+    expect(s.drinks.some((d) => d.kind === 'drink' && d.playerId === activeId && d.sips === 1)).toBe(true);
     expect(s.drinks.some((d) => d.kind === 'all' && d.sips === 1)).toBe(true);
-    expect(s.players.find((p) => p.id === activeId)!.stats.sips).toBe(3);
+    expect(s.players.find((p) => p.id === activeId)!.stats.sips).toBe(2);
   });
 
   it('geeft slokken uitdelen via giveSips en bak trekken voor de verliezer', () => {

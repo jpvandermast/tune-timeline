@@ -157,6 +157,22 @@ export function toPublic(s: GameState): PublicState {
   };
 }
 
+export interface SipRow {
+  player: PublicPlayer;
+  sips: number;
+  /** Moet aan het einde een bak trekken. */
+  bak: boolean;
+}
+
+/** Slokkenlijst voor het eindoverzicht (tv en telefoon): meeste slokken bovenaan. Leeg als drankspel uit staat. */
+export function sipRows(pub: Pick<PublicState, 'players' | 'drinks' | 'settings'>): SipRow[] {
+  if (!pub.settings.drinking) return [];
+  const bak = new Set(pub.drinks.filter((d) => d.kind === 'bak').map((d) => d.playerId));
+  return pub.players
+    .map((player) => ({ player, sips: player.sips ?? 0, bak: bak.has(player.id) }))
+    .sort((a, b) => b.sips - a.sips || Number(b.bak) - Number(a.bak));
+}
+
 export function awards(s: GameState): Award[] {
   const out: Award[] = [];
   const ears = [

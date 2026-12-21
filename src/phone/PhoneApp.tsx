@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePhone, useWakeLock, vibrate } from './usePhone';
-import type { PublicPlayer, PublicSpectator, PublicState } from '../game/public';
-import { GOALS, LEVELS, LEVEL_NAMES, LEVEL_TOKENS, PLACE_TIMES, PLAYER_COLORS, gapNeighbours } from '../game/rules';
+import { sipRows, type PublicPlayer, type PublicSpectator, type PublicState } from '../game/public';
+import { DRINK_LEVELS, DRINK_LEVEL_NAMES, GOALS, LEVELS, LEVEL_NAMES, LEVEL_TOKENS, PLACE_TIMES, PLAYER_COLORS, WATER_NOTE, drawProgress, drinkRules, gapNeighbours } from '../game/rules';
 import type { Card, Level } from '../game/types';
 import { Avatar, PCard, PMystery, ReactBar, Ring, YearWheel, useCountdown } from '../ui/components';
 import { cleanCode } from '../net/messages';
@@ -422,6 +422,27 @@ const LEVEL_INFO: Record<Level, string> = {
   expert: '3 tokens · kaart = plek + titel + artiest + exact jaar (jaarwiel)',
 };
 
+/** Korte uitleg van de straffen, met de aantallen van het gekozen drankniveau. */
+function DrinkRules({ pub }: { pub: PublicState }) {
+  const { drinkLevel, level } = pub.settings;
+  return (
+    <div className="drules" data-testid="drank-uitleg">
+      <b>🍺 Drankspel: {DRINK_LEVEL_NAMES[drinkLevel]}</b>
+      <div>
+        {drinkRules(drinkLevel, level)
+          .map((r) => `${r.label} ${r.text}`)
+          .join(' · ')}{' '}
+        · Verliezer trekt een bak!
+      </div>
+      {drinkLevel === 'extreem' && (
+        <div className="water" data-testid="water">
+          💧 {WATER_NOTE}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Waiting({ pub, me, send, busy, isHost }: { pub: PublicState; me: PublicPlayer; send: Send; busy: Busy; isHost: boolean }) {
   const enough = pub.players.length >= 2;
   return (
@@ -442,6 +463,7 @@ function Waiting({ pub, me, send, busy, isHost }: { pub: PublicState; me: Public
           </div>
         ))}
       </div>
+      {!isHost && pub.settings.drinking && <DrinkRules pub={pub} />}
       {pub.settings.reactions && (
         <>
           <div className="ph2" style={{ marginTop: 16 }}>
@@ -494,19 +516,31 @@ function Waiting({ pub, me, send, busy, isHost }: { pub: PublicState; me: Public
             </div>
           )}
           <div className="lbl">Drankspel 🍺</div>
-          <div className="seg">
+          <div className="seg four">
             <button className={!pub.settings.drinking ? 'on' : ''} onClick={() => send('settings', { drinking: false })} data-testid="drank-uit">
               Uit
             </button>
-            <button className={pub.settings.drinking ? 'on' : ''} onClick={() => send('settings', { drinking: true })} data-testid="drank-aan">
-              🍺 Aan
+            {DRINK_LEVELS.map((l) => (
+              <button
+                key={l}
+                className={pub.settings.drinking && pub.settings.drinkLevel === l ? 'on' : ''}
+                onClick={() => send('settings', { drinking: true, drinkLevel: l })}
+                data-testid={`drank-${l}`}
+              >
+                {DRINK_LEVEL_NAMES[l]}
+              </button>
+            ))}
+          </div>
+          {pub.settings.drinking && <DrinkRules pub={pub} />}
+          <div className="lbl">Wie begint</div>
+          <div className="seg">
+            <button className={pub.settings.starter === 'oldest' ? 'on' : ''} onClick={() => send('settings', { starter: 'oldest' })} data-testid="begint-oudste">
+              Oudste kaart
+            </button>
+            <button className={pub.settings.starter === 'random' ? 'on' : ''} onClick={() => send('settings', { starter: 'random' })} data-testid="begint-willekeurig">
+              🎲 Willekeurig
             </button>
           </div>
-          {pub.settings.drinking && (
-            <div className="ph2" style={{ fontSize: 14 }}>
-              Mis 2🍺 · Gestolen 3🍺 + 2 uitdelen · Foute steal 2🍺 · Perfect 2 uitdelen · Laatste 1🍺 · Verliezer = bak trekken!
-            </div>
-          )}
           <div className="lbl">Emoji-reacties op de tv</div>
           <div className="seg">
             <button className={pub.settings.reactions ? 'on' : ''} onClick={() => send('settings', { reactions: true })} data-testid="reacties-aan">
@@ -546,7 +580,7 @@ function explainPhone({ pub, me, send, busy, isHost }: { pub: PublicState; me: P
     lv === 'original' ? '4 · Titel + artiest hardop goed = +1 token' : '4 · Titel + artiest hardop: verplicht om de kaart te houden',
     `5 · Eerste ${pub.settings.teams ? 'team ' : ''}met ${g} kaarten wint`,
     ...(pub.settings.teams ? ['👥 Teams (2–3): 1 telefoon per team · heel het team drinkt mee'] : []),
-    ...(pub.settings.drinking ? ['🍺 Drankspel: kijk op de tv & je telefoon wie er drinkt. Verliezer = bak trekken!'] : []),
+    ...(pub.settings.starter === 'random' ? ['🎲 Na het delen loot de tv wie begint'] : []),
   ];
   const ready = pub.explainReady.includes(me.id);
   return {
@@ -561,6 +595,7 @@ function explainPhone({ pub, me, send, busy, isHost }: { pub: PublicState; me: P
             </div>
           ))}
         </div>
+        {pub.settings.drinking && <DrinkRules pub={pub} />}
         <div className="ph2" style={{ marginTop: 14 }}>
           Huisregel: <b style={{ color: 'var(--creme)' }}>Shazam = je bent af</b>. Speel gewoon in Safari of Chrome (niet op het beginscherm zetten).
         </div>
@@ -1542,6 +1577,35 @@ function StandingsPhone({ pub, me, send, hideTitle }: { pub: PublicState; me: { 
   );
 }
 
+/** Hele slokkenlijst van het potje; de eigen speler of het eigen team is gemarkeerd. */
+function SipList({ pub, meId }: { pub: PublicState; meId: string }) {
+  const teams = pub.settings.teams;
+  return (
+    <div className="psips" data-testid="slokkenlijst">
+      <h3>
+        🍺 Slokken dit potje
+        {teams && <small>per teamlid: iedereen in het team drinkt mee</small>}
+      </h3>
+      {sipRows(pub).map(({ player: p, sips, bak }) => (
+        <div key={p.id} className={`psip ${p.id === meId ? 'me' : ''}`} data-testid={p.id === meId ? 'slokken-ik' : undefined}>
+          <Avatar p={p} all={pub.players} />
+          <div className="who">
+            <b>
+              {p.name}
+              {p.id === meId && <em> · {teams ? 'jullie' : 'jij'}</em>}
+            </b>
+            {teams && p.members?.length ? <small>{p.members.join(', ')}</small> : null}
+          </div>
+          <span className="num">
+            {sips}
+            {bak && ' + bak'}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function WinnerPhone({ pub, me, send, isHost }: { pub: PublicState; me: { id: string; cards: Card[]; members?: string[] }; send: Send; isHost: boolean }) {
   const w = pub.players.find((p) => p.id === pub.winnerId)!;
   const mine = w.id === me.id;
@@ -1556,12 +1620,13 @@ function WinnerPhone({ pub, me, send, isHost }: { pub: PublicState; me: { id: st
     .filter(Boolean)
     .join(' & ');
   const teams = pub.settings.teams;
+  const drinking = pub.settings.drinking; // dan staat de slokkenlijst eronder en is de kop kleiner
   useEffect(() => {
     if (mine) vibrate([100, 80, 100, 80, 100]);
     else if (isBak) vibrate([220, 90, 220, 90, 320]);
   }, [mine, isBak]);
   const hostBtns = isHost ? (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div className={drinking ? 'winbtns row' : 'winbtns'}>
       <button
         className="pbtn"
         style={mine ? { background: 'var(--inkt)', color: 'var(--amber)', flex: '0 0 64px' } : { flex: '0 0 64px' }}
@@ -1582,7 +1647,7 @@ function WinnerPhone({ pub, me, send, isHost }: { pub: PublicState; me: { id: st
   ) : null;
   return (
     <div
-      className="phone app"
+      className={`phone app ${drinking ? 'winsips' : ''}`}
       data-testid={mine ? 'winnaar-ik' : isBak ? 'verliezer-bak' : 'winnaar-ander'}
       style={
         mine
@@ -1592,11 +1657,11 @@ function WinnerPhone({ pub, me, send, isHost }: { pub: PublicState; me: { id: st
             : undefined
       }
     >
-      <div className="full" style={{ paddingBottom: isHost ? 170 : 30 }}>
+      <div className="full" style={drinking ? undefined : { paddingBottom: isHost ? 170 : 30 }}>
         {mine ? (
           <>
-            <div style={{ fontSize: 110, lineHeight: 1 }}>👑</div>
-            <div style={{ fontSize: 46, fontWeight: 900, lineHeight: 1.05, marginTop: 10 }} className="disp">
+            <div className="wemo" style={{ fontSize: 110, lineHeight: 1 }}>👑</div>
+            <div style={{ fontSize: 46, fontWeight: 900, lineHeight: 1.05, marginTop: 10 }} className="disp wbig">
               {teams ? 'Jullie zijn de' : 'Jij bent de'}
               <br />
               Tune Master!
@@ -1619,15 +1684,15 @@ function WinnerPhone({ pub, me, send, isHost }: { pub: PublicState; me: { id: st
           </>
         ) : isBak ? (
           <>
-            <div style={{ fontSize: 110, lineHeight: 1 }}>🍺</div>
-            <div style={{ fontSize: 48, fontWeight: 900, lineHeight: 1.05, marginTop: 10 }} className="disp">
+            <div className="wemo" style={{ fontSize: 110, lineHeight: 1 }}>🍺</div>
+            <div style={{ fontSize: 48, fontWeight: 900, lineHeight: 1.05, marginTop: 10 }} className="disp wbig">
               {teams ? 'HEEL HET TEAM' : 'BAK'}
               <br />
               {teams ? 'TREKT EEN BAK!' : 'TREKKEN!'}
             </div>
             <div style={{ fontSize: 20, fontWeight: 700, marginTop: 14, opacity: 0.95 }}>
               {teams && me.members?.length ? `${me.members.join(' · ')} — ` : ''}
-              Laatste plek met {me.cards.length} kaarten · glas atten!
+              Laatste plek met {me.cards.length} {me.cards.length === 1 ? 'kaart' : 'kaarten'} · glas atten!
             </div>
             <div style={{ fontSize: 17, fontWeight: 600, marginTop: 10, opacity: 0.85 }}>
               👑 {w.name} won het potje
@@ -1635,8 +1700,8 @@ function WinnerPhone({ pub, me, send, isHost }: { pub: PublicState; me: { id: st
           </>
         ) : (
           <>
-            <div style={{ fontSize: 70, lineHeight: 1 }}>👑</div>
-            <div style={{ fontSize: 40, fontWeight: 900, color: w.color, marginTop: 10 }}>{w.name} wint!</div>
+            <div className="wemo" style={{ fontSize: 70, lineHeight: 1 }}>👑</div>
+            <div className="wbig" style={{ fontSize: 40, fontWeight: 900, color: w.color, marginTop: 10 }}>{w.name} wint!</div>
             <div className="ph2" style={{ marginTop: 12, fontSize: 19 }}>
               {pos > 0 ? `Jij werd ${pos}e met ${me.cards.length} kaarten.` : 'Bedankt voor het meekijken!'}
               {prizeTxt ? ` Prijs: ${prizeTxt}.` : ''}
@@ -1646,7 +1711,11 @@ function WinnerPhone({ pub, me, send, isHost }: { pub: PublicState; me: { id: st
             )}
           </>
         )}
-        <div style={{ fontSize: 16, fontWeight: 600, marginTop: 24, opacity: 0.75 }}>Kijk naar de tv</div>
+        {drinking ? (
+          <SipList pub={pub} meId={me.id} />
+        ) : (
+          <div style={{ fontSize: 16, fontWeight: 600, marginTop: 24, opacity: 0.75 }}>Kijk naar de tv</div>
+        )}
       </div>
       {hostBtns && (
         <div className="pact" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: 'none', flexDirection: 'column' }}>
@@ -1684,6 +1753,18 @@ function SpectatorApp({ pub, sp, send, toast, net, back }: { pub: PublicState; s
       </div>
     </Shell>
   );
+}
+
+// ---------------- startkaarten: wie begint ----------------
+
+function WhoStarts({ pub, me, offset }: { pub: PublicState; me: PublicPlayer; offset: number }) {
+  const starter = pub.players.find((x) => x.id === pub.dealInfo?.playerId);
+  const mine = starter?.id === me.id;
+  useCountdown(pub.deadline, offset); // elke 250 ms opnieuw tekenen
+  if (!pub.dealInfo?.random) return <>{mine ? 'Jij hebt de oudste kaart: jij begint!' : `${starter?.name} heeft de oudste kaart en begint.`}</>;
+  // De uitslag pas tonen als de loting op de tv klaar is.
+  const drawing = pub.deadline !== null && drawProgress(pub.deadline - (Date.now() + offset), pub.players.length, pub.settings.tempo) < 1;
+  return <span data-testid="wie-begint">{drawing ? 'De tv loot wie begint…' : mine ? 'De loting koos jou: jij begint!' : `De loting koos ${starter?.name}: die begint.`}</span>;
 }
 
 // ---------------- hoofdcomponent ----------------
@@ -1767,12 +1848,11 @@ export default function PhoneApp() {
       break;
     }
     case 'deal': {
-      const starter = p.players.find((x) => x.id === p.dealInfo?.playerId);
       body = (
         <>
           <div className="ph1">Je startkaart</div>
           <div className="ph2">
-            Deze ligt open in je tijdlijn. {starter?.id === me.id ? 'Jij hebt de oudste kaart: jij begint!' : `${starter?.name} heeft de oudste kaart en begint.`}
+            Deze ligt open in je tijdlijn. <WhoStarts pub={p} me={me} offset={ph.offset} />
           </div>
           <div style={{ marginTop: 18 }}>{me.cards[0] && <PCard c={me.cards[0]} cls="good" />}</div>
           <div className="ph2" style={{ marginTop: 18 }}>

@@ -27,6 +27,7 @@ import { REACTIONS } from './types';
 import {
   BUY_COST,
   GOALS,
+  DRINK_LEVELS,
   LEVELS,
   LEVEL_TOKENS,
   MAX_PLAYERS,
@@ -35,6 +36,8 @@ import {
   PLAYER_COLORS,
   REACT_GAP_MS,
   REACT_SHOW_MS,
+  SIPS,
+  STARTERS,
   START_YEAR_MAX,
   START_YEAR_MIN,
   TIMES,
@@ -46,7 +49,7 @@ import {
   oldestStartIndex,
   songToCard,
 } from './rules';
-import { shuffle } from './rng';
+import { next, shuffle } from './rng';
 
 export const DEFAULT_SETTINGS: Settings = {
   goal: 10,
@@ -55,6 +58,8 @@ export const DEFAULT_SETTINGS: Settings = {
   level: 'original',
   reactions: true,
   drinking: false,
+  drinkLevel: 'medium',
+  starter: 'oldest',
   teams: false,
 };
 
@@ -117,6 +122,9 @@ export function createGame(opts: {
 export function migrate(s: GameState): GameState {
   const d = createGame({ code: s.code, songs: [], seed: 1, now: s.now });
   const out = { ...d, ...s, settings: { ...DEFAULT_SETTINGS, ...s.settings }, drinks: s.drinks ?? [] } as GameState;
+  // Van vóór ronde 02 (drankspel alleen aan/uit) of onbekend: Medium en de oudste kaart begint.
+  if (!DRINK_LEVELS.includes(out.settings.drinkLevel)) out.settings.drinkLevel = 'medium';
+  if (!STARTERS.includes(out.settings.starter)) out.settings.starter = 'oldest';
   out.players = out.players.map((p) => ({ ...p, stats: { ...newStats(), ...p.stats } }));
   if (out.turn) out.turn = { ...newTurn(out.turn.playerId), ...out.turn };
   out.waitProceed = Boolean(s.waitProceed);
@@ -230,6 +238,7 @@ function changed(a: GameState, b: GameState): boolean {
 const reply = (fx: Effect[], playerId: string, text: string) => fx.push({ type: 'reply', playerId, text });
 const byId = (s: GameState, id: string | null | undefined) => s.players.find((p) => p.id === id);
 const level = (s: GameState): Level => s.settings.level ?? 'original';
+const sipsOf = (s: GameState) => SIPS[s.settings.drinkLevel] ?? SIPS.medium;
 const startTokens = (s: GameState) => LEVEL_TOKENS[level(s)];
 
 // ---------------- aanmelden, later instappen, "Ik speelde al" ----------------
@@ -416,6 +425,8 @@ function handleIntent(s: GameState, e: GameEvent & IntentBase, p: Player, fx: Ef
       }
       if (typeof e.reactions === 'boolean') s.settings.reactions = e.reactions;
       if (typeof e.drinking === 'boolean') s.settings.drinking = e.drinking;
+      if (e.drinkLevel !== undefined && DRINK_LEVELS.includes(e.drinkLevel)) s.settings.drinkLevel = e.drinkLevel;
+      if (e.starter !== undefined && STARTERS.includes(e.starter)) s.settings.starter = e.starter;
       if (typeof e.teams === 'boolean') s.settings.teams = e.teams;
       break;
     }
@@ -633,7 +644,7 @@ function tick(s: GameState, fx: Effect[]) {
 function resume(s: GameState, fx: Effect[]) {
   const hold = s.waitProceed;
   const durations: Partial<Record<GameState['phase'], number | null>> = {
-    deal: TIMES.deal,
+    deal: dealMs(s),
     turnStart: s.turn?.waiting ? TIMES.absent : TIMES.turnStart,
     stealing: TIMES.steal,
     reveal: hold ? null : TIMES.reveal,
@@ -652,6 +663,9 @@ function resume(s: GameState, fx: Effect[]) {
   }
 }
 
+/** Bij een loting staat het deelscherm wat langer. */
+const dealMs = (s: GameState) => (s.dealInfo?.random ? TIMES.dealDraw : TIMES.deal);
+
 function deal(s: GameState, fx: Effect[]) {
   const used = new Set<number>();
   for (const p of s.players) {
@@ -667,11 +681,17 @@ function deal(s: GameState, fx: Effect[]) {
   }
   s.startYears = [...used];
   s.skipped = [];
-  s.startIndex = oldestStartIndex(s.players);
+  const random = s.settings.starter === 'random';
+  if (random) {
+    // Loten met de seed van het spel: de uitkomst ligt meteen vast en blijft gelijk na herladen.
+    const [r, rng] = next(s.rng);
+    s.rng = rng;
+    s.startIndex = Math.floor(r * s.players.length);
+  } else s.startIndex = oldestStartIndex(s.players);
   s.turnIndex = s.startIndex;
   s.round = 1;
   const starter = s.players[s.startIndex];
-  s.dealInfo = { playerId: starter.id, year: starter.cards[0]?.year ?? 0 };
+  s.dealInfo = { playerId: starter.id, year: starter.cards[0]?.year ?? 0, ...(random ? { random } : {}) };
   s.winnerId = null;
   s.reveal = null;
   s.turn = null;
@@ -679,7 +699,7 @@ function deal(s: GameState, fx: Effect[]) {
   s.lastBuy = null;
   s.explainReady = [];
   s.drinks = [];
-  setPhase(s, 'deal', TIMES.deal);
+  setPhase(s, 'deal', dealMs(s));
   fx.push({ type: 'sound', sound: 'turn' });
 }
 
@@ -1173,10 +1193,10 @@ function closeObjection(s: GameState, fx: Effect[]) {
     // De slokken van de onthulling blijven staan; het oordeel komt erbij.
     s.drinks = s.drinks ?? [];
     if (ok && s.reveal?.correct) {
-      addDrink(s, 'give', p.id, 2, 'Perfecte beurt! Deel uit');
+      addDrink(s, 'give', p.id, sipsOf(s).perfect, 'Perfecte beurt! Deel uit');
       fx.push({ type: 'sound', sound: 'cheers', delayMs: 250 });
     } else if (!ok) {
-      addDrink(s, 'drink', p.id, 1, 'Titel/artiest fout!');
+      addDrink(s, 'drink', p.id, sipsOf(s).claimWrong, 'Titel/artiest fout!');
       fx.push({ type: 'sound', sound: 'cheers', delayMs: 250 });
     }
   }
@@ -1305,19 +1325,20 @@ function applyRevealDrinks(s: GameState, fx: Effect[], delayMs: number) {
   s.drinks = [];
   if (!s.settings.drinking || !s.reveal) return;
   const r = s.reveal;
+  const n = sipsOf(s);
   if (!r.correct) {
     if (r.stolenBy) {
-      addDrink(s, 'drink', r.playerId, 3, 'Mis & gestolen!');
-      addDrink(s, 'give', r.stolenBy, 2, 'Gestolen! Deel uit');
+      addDrink(s, 'drink', r.playerId, n.stolen, 'Mis & gestolen!');
+      addDrink(s, 'give', r.stolenBy, n.thiefGives, 'Gestolen! Deel uit');
     } else {
-      addDrink(s, 'drink', r.playerId, 2, 'Mis!');
-      addDrink(s, 'all', null, 1, 'Niemand goed!');
+      addDrink(s, 'drink', r.playerId, n.miss, 'Mis!');
+      addDrink(s, 'all', null, n.nobody, 'Niemand goed!');
     }
   } else if (r.level !== 'original') {
-    addDrink(s, 'give', r.playerId, 2, 'Perfecte beurt! Deel uit');
+    addDrink(s, 'give', r.playerId, n.perfect, 'Perfecte beurt! Deel uit');
   }
   for (const st of r.steals) {
-    if (st.outcome === 'lost') addDrink(s, 'drink', st.playerId, 2, 'Mislukte steal');
+    if (st.outcome === 'lost') addDrink(s, 'drink', st.playerId, n.failedSteal, 'Mislukte steal');
   }
   if (s.drinks.length > 0) fx.push({ type: 'sound', sound: 'cheers', delayMs });
 }
@@ -1331,9 +1352,9 @@ function applyStandingsDrinks(s: GameState, fx: Effect[]) {
   const minTokens = Math.min(...lowCards.map((x) => x.tokens));
   const last = lowCards.filter((x) => x.tokens === minTokens);
   if (last.length === s.players.length) {
-    addDrink(s, 'all', null, 1, 'Gelijke stand!');
+    addDrink(s, 'all', null, sipsOf(s).tie, 'Gelijke stand!');
   } else {
-    for (const pl of last) addDrink(s, 'drink', pl.id, 1, 'Laatste plek!');
+    for (const pl of last) addDrink(s, 'drink', pl.id, sipsOf(s).last, 'Laatste plek!');
   }
   fx.push({ type: 'sound', sound: 'cheers', delayMs: 300 });
 }
@@ -1485,6 +1506,11 @@ function removePlayer(s: GameState, host: Player, target: string, fx: Effect[]) 
   if (idx < s.startIndex) s.startIndex -= 1;
   s.turnIndex %= n;
   s.startIndex %= n;
+  if (s.phase === 'deal' && s.dealInfo?.random && s.dealInfo.playerId === target) {
+    // De gelote beginner is weg: wie nu echt begint, staat ook op het scherm.
+    const p = s.players[s.startIndex];
+    s.dealInfo = { playerId: p.id, year: p.cards[0]?.year ?? 0, random: true };
+  }
   s.notice = { kind: 'info', text: `${name} is uit het spel gehaald`, until: s.now + 3000 };
   if (s.phase === 'stealing') maybeCloseSteal(s, fx);
 }
