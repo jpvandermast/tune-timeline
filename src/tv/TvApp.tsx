@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useTvGame, type Issue } from './useTvGame';
 import { matchPointIds } from '../game/engine';
 import type { Card, GameState, Player } from '../game/types';
-import { awards as computeAwards, toPublic, type PublicPlayer } from '../game/public';
-import { LEVEL_NAMES, LEVEL_TOKENS, estimateMinutes, formatMinutes, gapNeighbours } from '../game/rules';
+import { awards as computeAwards, sipRows, toPublic, type PublicPlayer } from '../game/public';
+import { DRINK_LEVEL_NAMES, LEVEL_NAMES, LEVEL_TOKENS, TIMES, WATER_NOTE, drawIndex, drawProgress, drinkRules, estimateMinutes, formatMinutes, gapNeighbours } from '../game/rules';
 import { Avatar, Chip, FlipCard, Logo, MysteryCard, QrSvg, Ring, TvCard, band, cardWidth } from '../ui/components';
 import { play as playSound } from '../audio/sfx';
 import { login, clientId } from '../spotify/auth';
@@ -471,12 +471,26 @@ function Lobby({ s, room, lokaal }: { s: GameState; room: Room; lokaal: boolean 
           <div className="pill">Doel: {s.settings.goal} kaarten</div>
           <div className="pill">Plaatsen: {s.settings.placeSeconds ? `${s.settings.placeSeconds} s` : 'geen timer'}</div>
           {s.settings.teams && <div className="pill hi">👥 Teams (2–3)</div>}
-          {s.settings.drinking && <div className="pill hi">🍺 Drankspel aan</div>}
+          {s.settings.drinking && (
+            <div className="pill hi" data-testid="tv-drankniveau">
+              🍺 Drankspel: {DRINK_LEVEL_NAMES[s.settings.drinkLevel]}
+            </div>
+          )}
+          {s.settings.drinking && s.settings.drinkLevel === 'extreem' && (
+            <div className="pill water" data-testid="tv-water">
+              💧 {WATER_NOTE}
+            </div>
+          )}
+          {s.settings.starter === 'random' && (
+            <div className="pill" data-testid="tv-beginner">
+              🎲 Wie begint: willekeurig
+            </div>
+          )}
           <div className="pill est" data-testid="speelduur">
             Geschatte speelduur {est}
           </div>
         </div>
-        <div style={{ textAlign: 'center', marginTop: 36, fontSize: 30, color: 'var(--gedempt)', fontWeight: 600 }}>
+        <div className="lobbyhint" style={{ textAlign: 'center', marginTop: 36, fontSize: 30, color: 'var(--gedempt)', fontWeight: 600 }}>
           {n < 2
             ? `Wachten op minstens 2 ${s.settings.teams ? 'teams' : 'spelers'}…`
             : `${pub.find((p) => p.id === s.hostId)?.name ?? 'De host'} start het spel op de telefoon`}
@@ -517,6 +531,7 @@ function Explain({ s, room, lokaal, onDone }: { s: GameState; room: Room; lokaal
               · klaar: <b className="num" style={{ color: 'var(--creme)' }}>{ready}</b> van {others.length}
             </>
           )}
+          {s.settings.starter === 'random' && ' · 🎲 we loten wie begint'}
         </div>
       </div>
       <div className={`uitleg ${compact ? 'compact' : ''}`} data-testid="uitleg">
@@ -607,38 +622,34 @@ function Explain({ s, room, lokaal, onDone }: { s: GameState; room: Room; lokaal
 
       {compact && (
         <div className="udrink" data-testid="uitleg-drank">
-          {teams && (
-            <div className="udbadge team">
-              <span>👥</span>
-              <b>Teams (2–3 pers.)</b>
-              <small>1 telefoon per team · heel het team drinkt mee</small>
-            </div>
-          )}
+          <div className="udhead">
+            {teams && (
+              <div className="udbadge team">
+                <span>👥</span>
+                <b>Teams (2–3 pers.)</b>
+                <small>1 telefoon per team · heel het team drinkt mee</small>
+              </div>
+            )}
+            {drinking && (
+              <div className="udlevel">
+                🍺 Drankspel: <b>{DRINK_LEVEL_NAMES[s.settings.drinkLevel]}</b>
+                {s.settings.drinkLevel === 'extreem' && <span data-testid="tv-water"> · 💧 {WATER_NOTE}</span>}
+              </div>
+            )}
+          </div>
           {drinking && (
             <div className="udrules">
-              <div className="udr">
-                <b>✕ Mis</b>
-                <span>2 🍺</span>
-              </div>
-              <div className="udr">
-                <b>🦊 Gestolen</b>
-                <span>3 🍺 + 2 uitdelen</span>
-              </div>
-              <div className="udr">
-                <b>⚡ Foute steal</b>
-                <span>2 🍺</span>
-              </div>
-              <div className="udr">
-                <b>⭐ Perfect</b>
-                <span>2 🍺 uitdelen</span>
-              </div>
-              <div className="udr">
-                <b>🏁 Laatste / Niemand goed</b>
-                <span>1 🍺</span>
-              </div>
+              {drinkRules(s.settings.drinkLevel, lv).map((r) => (
+                <div key={r.label} className="udr">
+                  <b>
+                    {r.icon} {r.label}
+                  </b>
+                  <span>{r.text}</span>
+                </div>
+              ))}
               <div className="udr bak">
                 <b>💀 Verliezer</b>
-                <span>BAK TREKKEN!</span>
+                <span>trekt een bak!</span>
               </div>
             </div>
           )}
@@ -664,26 +675,81 @@ function Explain({ s, room, lokaal, onDone }: { s: GameState; room: Room; lokaal
   );
 }
 
+/** Loting op het deelscherm: 0 = nog niet begonnen, 1 = beginner bekend. Loopt mee met de tv-klok, ook na pauze of herladen. */
+function useDraw(s: GameState): number {
+  const random = Boolean(s.dealInfo?.random);
+  const left = s.paused ? (s.pausedRemaining ?? 0) : (s.deadline ?? 0) - Date.now();
+  const progress = random ? drawProgress(left, s.players.length, tempo(s)) : 1;
+  const [, redraw] = useState(0);
+  const busy = progress < 1 && !s.paused;
+  useEffect(() => {
+    if (!busy) return;
+    const id = window.setInterval(() => redraw((n) => n + 1), 50);
+    return () => clearInterval(id);
+  }, [busy]);
+  return progress;
+}
+
+const lessMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 function Deal({ s, room, lokaal }: { s: GameState; room: Room; lokaal: boolean }) {
   const starter = s.players.find((p) => p.id === s.dealInfo?.playerId);
   const w = s.players.length > 6 ? 150 : 180;
+  const random = Boolean(s.dealInfo?.random);
+  const progress = useDraw(s);
+  const drawing = progress < 1;
+  // "Minder beweging": geen namen die voorbijkomen, alleen een korte fade naar de beginner.
+  const lit =
+    drawing && progress > 0 && starter && !lessMotion() ? s.players[drawIndex(progress, s.players.indexOf(starter), s.players.length)] : null;
   return (
     <>
       <div className="phase">
-        <div className="big">Startkaarten</div>
-        <div className="sub">
-          Oudste kaart: <b style={{ color: starter?.color }}>{starter?.name}</b> ({s.dealInfo?.year}). {starter?.name} begint!
-        </div>
+        {random ? (
+          <div data-testid="loting" data-klaar={drawing ? '0' : '1'}>
+            <div className="big">{drawing ? 'Wie begint?' : 'De loting'}</div>
+            {drawing ? (
+              <div className="sub">
+                {lit ? (
+                  <b className="drawname" style={{ color: lit.color }}>
+                    {lit.name}
+                  </b>
+                ) : (
+                  'We loten zo de beginner…'
+                )}
+              </div>
+            ) : (
+              <div className="sub namein">
+                <b className="drawname" style={{ color: starter?.color }}>
+                  {starter?.name}
+                </b>{' '}
+                begint!
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="big">Startkaarten</div>
+            <div className="sub">
+              Oudste kaart: <b style={{ color: starter?.color }}>{starter?.name}</b> ({s.dealInfo?.year}). {starter?.name} begint!
+            </div>
+          </>
+        )}
       </div>
-      <div className="tl" style={{ gap: 28 }}>
+      <div className="tl" style={{ gap: s.players.length > 8 ? 14 : 28 }}>
         {s.players.map((p, i) => (
           <div key={p.id} className="dealcard" style={{ animationDelay: `${i * 0.25}s`, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-            <TvCard c={p.cards[0]} w={w} cls={p.id === starter?.id ? 'good' : ''} />
-            <div style={{ fontSize: 28, fontWeight: 800, color: p.color }}>{p.name}</div>
+            <TvCard c={p.cards[0]} w={w} cls={random ? (p.id === (drawing ? lit?.id : starter?.id) ? 'drawn' : '') : p.id === starter?.id ? 'good' : ''} />
+            <div style={{ fontSize: s.players.length > 8 ? 26 : 28, fontWeight: 800, color: p.color, textAlign: 'center', maxWidth: w + 20 }}>{p.name}</div>
           </div>
         ))}
       </div>
-      <Bottombar ph="Startkaarten" sub="iedereen krijgt 1 open kaart" frac={fracLeft(s, 6000 * tempo(s))} room={room} lokaal={lokaal} />
+      <Bottombar
+        ph="Startkaarten"
+        sub="iedereen krijgt 1 open kaart"
+        frac={fracLeft(s, (random ? TIMES.dealDraw : TIMES.deal) * tempo(s))}
+        room={room}
+        lokaal={lokaal}
+      />
     </>
   );
 }
@@ -1363,7 +1429,7 @@ function Overview({ s }: { s: GameState }) {
   const thirstyTitle = teams ? 'Dorstigste team' : 'Dorstigste speler';
   const all = drinking ? ['Beste oor', 'Meesterdief', 'Tijdreiziger', 'Bijna!', thirstyTitle] : ['Beste oor', 'Meesterdief', 'Tijdreiziger', 'Bijna!'];
   const icons: Record<string, string> = { 'Beste oor': '👂', Meesterdief: '🦊', Tijdreiziger: '⏳', 'Bijna!': '😬', [thirstyTitle]: '🍺' };
-  const bakIds = new Set(drinking ? (s.drinks ?? []).filter((d) => d.kind === 'bak').map((d) => d.playerId) : []);
+  const sips = sipRows(pub);
   const who = (id: string) => s.players.find((p) => p.id === id)?.name ?? s.spectators.find((x) => x.id === id)?.name ?? '?';
   return (
     <div className="overview" data-testid="eindoverzicht">
@@ -1377,18 +1443,16 @@ function Overview({ s }: { s: GameState }) {
           {plural(s.songsPlayed, 'nummer', 'nummers')} gespeeld
         </div>
       </div>
-      <div className="ovgrid">
+      <div className={`ovgrid ${drinking ? 'drank' : ''}`}>
         <div className="ranks">
           {rows.map((p, i) => (
-            <div key={p.id} className={`rk ${i === 0 ? 'lead' : ''} ${bakIds.has(p.id) ? 'bakrow' : ''}`}>
+            <div key={p.id} className={`rk ${i === 0 ? 'lead' : ''}`}>
               <div className="pos num">{i + 1}</div>
               <Avatar p={p} all={pub.players} />
               <b>
                 {p.name}
-                {teams && p.members?.length ? <small className="rkmem"> ({p.members.join(', ')})</small> : null}
+                {teams && !drinking && p.members?.length ? <small className="rkmem"> ({p.members.join(', ')})</small> : null}
               </b>
-              {bakIds.has(p.id) && <span className="baktag">🍺 BAK!</span>}
-              {drinking && !bakIds.has(p.id) && p.sips !== undefined && <span className="siptag num">🍺 {p.sips}</span>}
               <span className="num">
                 {p.cards.length}/{s.settings.goal}
               </span>
@@ -1398,6 +1462,26 @@ function Overview({ s }: { s: GameState }) {
             </div>
           ))}
         </div>
+        {drinking && (
+          <div className="siplist" data-testid="tv-slokkenlijst">
+            <h3>
+              🍺 Slokken{teams && <small>per teamlid (iedereen drinkt mee)</small>}
+            </h3>
+            {sips.map(({ player: p, sips: n, bak }) => (
+              <div key={p.id} className={`siprow ${bak ? 'bak' : ''}`}>
+                <Avatar p={p} all={pub.players} />
+                <div className="who">
+                  <b>{p.name}</b>
+                  {teams && p.members?.length ? <small>{p.members.join(', ')}</small> : null}
+                </div>
+                <span className="num">
+                  {n}
+                  {bak && ' + bak'}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="prizes">
           {all.map((title) => {
             const a = pub.awards.find((x) => x.title === title);

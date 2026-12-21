@@ -35,6 +35,11 @@ export type Phase =
 /** Moeilijkheidsniveau (CONCEPT 2.8). */
 export type Level = 'original' | 'pro' | 'expert';
 
+/** Hoe zwaar het drankspel is (ronde 02). Uit = `settings.drinking` false. */
+export type DrinkLevel = 'medium' | 'veel' | 'extreem';
+/** Wie begint: de oudste startkaart, of een loting (ronde 02). */
+export type Starter = 'oldest' | 'random';
+
 export const REACTIONS = ['🔥', '😂', '😱', '🎶'] as const;
 export type Reaction = (typeof REACTIONS)[number];
 
@@ -88,6 +93,10 @@ export interface Settings {
   reactions: boolean;
   /** Drankspel-modus aan/uit (host). */
   drinking: boolean;
+  /** Slokaantallen als het drankspel aan staat (host). */
+  drinkLevel: DrinkLevel;
+  /** Wie begint: oudste kaart of willekeurig (host). */
+  starter: Starter;
   /** Teams van 2–3 spelers op 1 telefoon aan/uit (host). */
   teams: boolean;
 }
@@ -250,7 +259,8 @@ export interface GameState {
   rng: number; // toestand van de random-generator
   reveal: Reveal | null;
   winnerId: string | null;
-  dealInfo: { playerId: string; year: number } | null;
+  /** Wie begint; `random` = geloot (de tv toont dan eerst de loting). */
+  dealInfo: { playerId: string; year: number; random?: boolean } | null;
   notice: Notice | null;
   objection: Objection | null;
   /** Er zijn slokken: het scherm wacht (zonder timer) tot de host "Doorgaan" tikt. */
@@ -297,6 +307,8 @@ export type GameEvent =
       level?: Level;
       reactions?: boolean;
       drinking?: boolean;
+      drinkLevel?: DrinkLevel;
+      starter?: Starter;
       teams?: boolean;
     })
   | (IntentBase & { type: 'giveSips'; drinkId: string; targetId: string })

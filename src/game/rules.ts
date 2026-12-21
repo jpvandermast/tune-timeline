@@ -1,5 +1,5 @@
 // Losse, pure regel-helpers. Zie docs/concept-v2/CONCEPT.md hoofdstuk 2.
-import type { Card, Level, Player, Song } from './types';
+import type { Card, DrinkLevel, Level, Player, Song, Starter } from './types';
 
 export const START_TOKENS = 2;
 /** Start-tokens per niveau (CONCEPT 2.8): Original 2, Pro 5, Expert 3. */
@@ -18,6 +18,8 @@ export const START_YEAR_MAX = 2015;
 
 export const TIMES = {
   deal: 6000,
+  /** Startkaarten delen + loting + even de beginner laten zien. */
+  dealDraw: 8000,
   turnStart: 6000,
   reveal: 5000,
   steal: 10_000,
@@ -103,6 +105,78 @@ export function oldestStartIndex(players: Player[]): number {
     if (y < b) best = i;
   }
   return best;
+}
+
+export const STARTERS: readonly Starter[] = ['oldest', 'random'];
+
+/** Zo lang duurt de loting op de tv (ms, bij normaal tempo). */
+export const DRAW_MS = 2500;
+/** Aantal namen dat voorbijkomt voordat de loting stopt. */
+const DRAW_HOPS = 12;
+
+/**
+ * Hoe ver de loting is: 0 = nog aan het delen, 1 = klaar (beginner bekend).
+ * Rekent terug vanaf de resterende tijd, zodat tv, telefoons en een pauze altijd gelijk lopen.
+ */
+export function drawProgress(remainingMs: number, players: number, tempo = 1): number {
+  const elapsed = TIMES.dealDraw - remainingMs / (tempo || 1);
+  const start = 600 + players * 250; // eerst liggen alle startkaarten
+  return Math.max(0, Math.min(1, (elapsed - start) / DRAW_MS));
+}
+
+/** Welke speler oplicht tijdens de loting; remt af en eindigt precies bij de beginner. */
+export function drawIndex(progress: number, winner: number, players: number): number {
+  const hop = Math.floor(DRAW_HOPS * (1 - (1 - progress) ** 2));
+  const i = (winner - DRAW_HOPS + hop) % players;
+  return (i + players) % players;
+}
+
+// ---------------- drankspel: slokken per niveau (docs/r02-1-eisen.md A2) ----------------
+
+export const DRINK_LEVELS: readonly DrinkLevel[] = ['medium', 'veel', 'extreem'];
+export const DRINK_LEVEL_NAMES: Record<DrinkLevel, string> = { medium: 'Medium', veel: 'Veel', extreem: 'Extreem' };
+export const WATER_NOTE = 'Water of overslaan mag altijd';
+
+export interface SipTable {
+  /** Kaart mis. */
+  miss: number;
+  /** Niemand goed: iedereen drinkt. */
+  nobody: number;
+  /** Mis én gestolen. */
+  stolen: number;
+  /** De steler deelt uit. */
+  thiefGives: number;
+  failedSteal: number;
+  /** Perfecte beurt: uitdelen. */
+  perfect: number;
+  /** Titel/artiest fout (alleen Original). */
+  claimWrong: number;
+  /** Laatste plek na een ronde. */
+  last: number;
+  /** Gelijke stand: iedereen drinkt. */
+  tie: number;
+}
+
+export const SIPS: Record<DrinkLevel, SipTable> = {
+  medium: { miss: 1, nobody: 1, stolen: 2, thiefGives: 2, failedSteal: 1, perfect: 2, claimWrong: 1, last: 1, tie: 1 },
+  veel: { miss: 3, nobody: 1, stolen: 4, thiefGives: 3, failedSteal: 3, perfect: 3, claimWrong: 2, last: 2, tie: 1 },
+  extreem: { miss: 6, nobody: 1, stolen: 7, thiefGives: 4, failedSteal: 4, perfect: 4, claimWrong: 3, last: 3, tie: 2 },
+};
+
+/** Korte uitleg van de straffen voor lobby en uitleg-scherm, met de aantallen van het gekozen niveau. */
+export function drinkRules(drinkLevel: DrinkLevel, level: Level): { icon: string; label: string; text: string }[] {
+  const t = SIPS[drinkLevel];
+  return [
+    { icon: '✕', label: 'Mis', text: `${t.miss} 🍺` },
+    { icon: '🦊', label: 'Gestolen', text: `${t.stolen} 🍺, steler deelt ${t.thiefGives} uit` },
+    { icon: '⚡', label: 'Foute steal', text: `${t.failedSteal} 🍺` },
+    { icon: '⭐', label: 'Perfect', text: `${t.perfect} 🍺 uitdelen` },
+    // In Pro/Expert kost een foute titel de kaart zelf; dan geldt "Mis".
+    ...(level === 'original' ? [{ icon: '🎤', label: 'Titel fout', text: `${t.claimWrong} 🍺` }] : []),
+    { icon: '🏁', label: 'Laatste', text: `${t.last} 🍺` },
+    { icon: '🍻', label: 'Niemand goed', text: `allen ${t.nobody} 🍺` },
+    { icon: '🤝', label: 'Gelijke stand', text: `allen ${t.tie} 🍺` },
+  ];
 }
 
 export const PLAYER_COLORS = [
