@@ -724,9 +724,12 @@ function tick(s: GameState, fx: Effect[]) {
       // Een open oordeel heeft geen deadline: het wacht op Bevestigen van de host.
       if (!s.objection?.open) endTurn(s, fx);
       break;
-    case 'standings':
-      beginTurn(s, fx);
+    case 'standings': {
+      const w = s.players.find((x) => x.cards.length >= s.settings.goal);
+      if (w) win(s, w, fx);
+      else beginTurn(s, fx);
       break;
+    }
   }
 }
 
@@ -1249,7 +1252,9 @@ function proceed(s: GameState, host: Player | null, fx: Effect[]) {
   if (!s.waitProceed && !s.cardPause) return;
   if (hasOpenGives(s)) return;
   if (s.phase === 'standings') {
-    beginTurn(s, fx);
+    const w = s.players.find((x) => x.cards.length >= s.settings.goal);
+    if (w) win(s, w, fx);
+    else beginTurn(s, fx);
   } else if (s.phase === 'reveal' || (s.phase === 'objection' && !s.objection?.open)) {
     endTurn(s, fx);
   } else return;
@@ -1480,8 +1485,6 @@ function applyRevealDrinks(s: GameState, fx: Effect[], delayMs: number) {
 }
 
 function applyStandingsDrinks(s: GameState, fx: Effect[]) {
-  const openGives = (s.drinks ?? []).filter((d) => d.kind === 'give' && !d.targetId);
-  s.drinks = openGives;
   if (!s.settings.drinking) return;
   const eligible = s.drinkers.standings
     .map((id) => byId(s, id))
@@ -1497,6 +1500,27 @@ function applyStandingsDrinks(s: GameState, fx: Effect[]) {
     for (const pl of last) addDrink(s, 'drink', pl.id, sipsOf(s).last, 'Laatste plek!', 'standings');
   }
   fx.push({ type: 'sound', sound: 'cheers', delayMs: 300 });
+}
+
+function revertDrinks(s: GameState, scopes: DrinkScope[]) {
+  const drop = (d: DrinkAction) => Boolean(d.scope && scopes.includes(d.scope));
+  const removed = [...(s.drinks ?? []).filter(drop), ...(s.turnDrinks ?? []).filter(drop)];
+  s.drinks = (s.drinks ?? []).filter((d) => !drop(d));
+  s.turnDrinks = (s.turnDrinks ?? []).filter((d) => !drop(d));
+  for (const d of removed) {
+    if (d.kind === 'drink' && d.playerId) {
+      const pl = byId(s, d.playerId);
+      if (pl) pl.stats.sips = Math.max(0, (pl.stats.sips ?? 0) - d.sips);
+    } else if (d.kind === 'all') {
+      for (const id of d.playerIds ?? s.players.map((p) => p.id)) {
+        const pl = byId(s, id);
+        if (pl) pl.stats.sips = Math.max(0, (pl.stats.sips ?? 0) - d.sips);
+      }
+    } else if (d.kind === 'give' && d.targetId) {
+      const target = byId(s, d.targetId);
+      if (target) target.stats.sips = Math.max(0, (target.stats.sips ?? 0) - d.sips);
+    }
+  }
 }
 
 function giveSips(s: GameState, actor: Player | null, drinkId: string, targetId: string, fx: Effect[]) {
@@ -1598,6 +1622,25 @@ function flipVerdict(s: GameState, host: Player, fx: Effect[]) {
   r.correct = !r.correct;
   r.flipped = !r.flipped;
   r.cardsAfter = p.cards.length;
+
+  // Oude straffen exact terugdraaien en nieuwe berekenen (ronde 04, C2/C3).
+  if (s.settings.drinking) {
+    const inStandings = s.phase === 'standings';
+    revertDrinks(s, inStandings ? ['place', 'perfect', 'standings'] : ['place', 'perfect']);
+    const n = sipsOf(s);
+    if (!r.correct) {
+      addDrink(s, 'drink', r.playerId, n.miss, 'Mis!', 'place');
+      const turnIds = s.drinkers.turn.filter((id) => Boolean(byId(s, id)));
+      if (turnIds.length > 0) addDrink(s, 'all', null, n.nobody, 'Niemand goed!', 'place', { playerIds: turnIds });
+    } else if (r.level !== 'original' || r.claimOk === true) {
+      addDrink(s, 'give', r.playerId, n.perfect, 'Perfecte beurt! Deel uit', 'perfect', { targetId: r.perfectTo });
+    }
+    if (inStandings && !s.players.some((x) => x.cards.length >= s.settings.goal)) {
+      applyStandingsDrinks(s, fx);
+    }
+    syncDrinkTimer(s);
+  }
+
   s.notice = { kind: 'info', text: `De host draaide de uitslag om: ${r.correct ? 'GOED' : 'MIS'}`, until: s.now + 3000 };
 }
 
@@ -1617,7 +1660,20 @@ function flipClaim(s: GameState, host: Player, fx: Effect[]) {
     if (!maxed) p.tokens = addTokens(p.tokens, 1);
     o.result = { ok: true, awarded: !maxed, maxed };
   }
-  if (!s.waitProceed) s.deadline = s.now + scaled(s, TIMES.cardPause);
+  if (s.reveal) s.reveal.claimOk = o.result.ok;
+
+  if (s.settings.drinking) {
+    revertDrinks(s, ['claim', 'perfect']);
+    const n = sipsOf(s);
+    if (!o.result.ok) {
+      addDrink(s, 'drink', p.id, n.claimWrong, 'Titel/artiest fout!', 'claim');
+    } else if (s.reveal?.correct) {
+      addDrink(s, 'give', p.id, n.perfect, 'Perfecte beurt! Deel uit', 'perfect', { targetId: s.reveal.perfectTo });
+    }
+    syncDrinkTimer(s);
+  } else if (!s.waitProceed) {
+    s.deadline = s.now + scaled(s, TIMES.cardPause);
+  }
 }
 
 function removePlayer(s: GameState, host: Player, target: string, fx: Effect[]) {

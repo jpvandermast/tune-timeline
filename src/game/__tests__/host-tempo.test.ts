@@ -385,13 +385,19 @@ describe('C. Noodknop en randgevallen', () => {
     sim.intent('p0', 'proceed');
     expect(['turnStart', 'standings']).toContain(sim.state.phase);
   });
-  it('C5: plaatsing omdraaien werkt tijdens het wachten; wachten blijft', () => {
+  it('C5/r04: plaatsing omdraaien naar goed zonder slokken zet 10 s pauze; terug naar mis wacht weer', () => {
     const { sim, active, others } = placing();
     lockAndReveal(sim, active, others, 3);
     sim.advance(5000);
     sim.intent('p0', 'flipVerdict');
     expect(sim.state.reveal!.correct).toBe(true);
     expect(P(sim, active).cards.some((c) => c.songId === 'raadsel')).toBe(true);
+    // Geen slokken meer na omdraaien -> gewone 10 s pauze (ronde 04).
+    expect(sim.state.waitProceed).toBe(false);
+    expect(sim.state.deadline).toBe(sim.now + 10_000);
+    // Weer terug naar mis -> slokken terug, wacht weer op Doorgaan.
+    sim.intent('p0', 'flipVerdict');
+    expect(sim.state.reveal!.correct).toBe(false);
     expect(sim.state).toMatchObject({ waitProceed: true, deadline: null });
   });
   it('C5: titel + artiest omdraaien tijdens het wachten zet geen timer', () => {
