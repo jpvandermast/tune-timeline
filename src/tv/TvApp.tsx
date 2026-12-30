@@ -3,7 +3,7 @@ import { useTvGame, type Issue } from './useTvGame';
 import { matchPointIds } from '../game/engine';
 import type { Card, GameState, Player } from '../game/types';
 import { awards as computeAwards, sipRows, toPublic, type PublicPlayer } from '../game/public';
-import { DRINK_LEVEL_NAMES, LEVEL_NAMES, LEVEL_TOKENS, TIMES, WATER_NOTE, drawIndex, drawProgress, drinkRules, estimateMinutes, formatMinutes, gapNeighbours } from '../game/rules';
+import { DRINK_LEVEL_NAMES, LEVEL_NAMES, LEVEL_TOKENS, TIMES, drawIndex, drawProgress, drinkRules, estimateMinutes, formatMinutes, gapNeighbours } from '../game/rules';
 import { Avatar, Chip, FitBox, FlipCard, Logo, MysteryCard, QrSvg, Ring, TvBigCard, TvCard, band, cardWidth } from '../ui/components';
 import { play as playSound } from '../audio/sfx';
 import { login, clientId } from '../spotify/auth';
@@ -478,11 +478,6 @@ function Lobby({ s, room, lokaal }: { s: GameState; room: Room; lokaal: boolean 
               🍺 Drankspel: {DRINK_LEVEL_NAMES[s.settings.drinkLevel]}
             </div>
           )}
-          {s.settings.drinking && s.settings.drinkLevel === 'extreem' && (
-            <div className="pill water" data-testid="tv-water">
-              💧 {WATER_NOTE}
-            </div>
-          )}
           {s.settings.starter === 'random' && (
             <div className="pill" data-testid="tv-beginner">
               🎲 Wie begint: willekeurig
@@ -635,7 +630,6 @@ function Explain({ s, room, lokaal, onDone }: { s: GameState; room: Room; lokaal
             {drinking && (
               <div className="udlevel">
                 🍺 Drankspel: <b>{DRINK_LEVEL_NAMES[s.settings.drinkLevel]}</b>
-                {s.settings.drinkLevel === 'extreem' && <span data-testid="tv-water"> · 💧 {WATER_NOTE}</span>}
               </div>
             )}
           </div>

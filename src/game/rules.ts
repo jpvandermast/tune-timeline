@@ -139,7 +139,6 @@ export function drawIndex(progress: number, winner: number, players: number): nu
 
 export const DRINK_LEVELS: readonly DrinkLevel[] = ['medium', 'veel', 'extreem'];
 export const DRINK_LEVEL_NAMES: Record<DrinkLevel, string> = { medium: 'Medium', veel: 'Veel', extreem: 'Extreem' };
-export const WATER_NOTE = 'Water of overslaan mag altijd';
 
 export interface SipTable {
   /** Kaart mis. */
@@ -167,19 +166,37 @@ export const SIPS: Record<DrinkLevel, SipTable> = {
   extreem: { miss: 6, nobody: 1, stolen: 7, thiefGives: 4, failedSteal: 4, perfect: 4, claimWrong: 3, last: 3, tie: 2 },
 };
 
-/** Korte uitleg van de straffen voor lobby en uitleg-scherm, met de aantallen van het gekozen niveau. */
-export function drinkRules(drinkLevel: DrinkLevel, level: Level): { icon: string; label: string; text: string }[] {
+export interface DrinkRuleItem {
+  icon: string;
+  label: string;
+  text: string;
+  amount: string;
+  when: string;
+}
+
+/** Uitleg van de straffen voor lobby en uitleg-scherm, met de aantallen van het gekozen niveau. */
+export function drinkRules(drinkLevel: DrinkLevel, level: Level): DrinkRuleItem[] {
   const t = SIPS[drinkLevel];
+  const missWhen =
+    level === 'original'
+      ? 'Kaart op de verkeerde plek'
+      : level === 'pro'
+        ? 'Plek of titel + artiest fout'
+        : 'Plek, jaar of titel + artiest fout';
+  const perfectWhen =
+    level === 'expert' ? 'Plek, jaar én titel + artiest goed' : 'Plek én titel + artiest goed';
   return [
-    { icon: '✕', label: 'Mis', text: `${t.miss} 🍺` },
-    { icon: '🦊', label: 'Gestolen', text: `${t.stolen} 🍺, steler deelt ${t.thiefGives} uit` },
-    { icon: '⚡', label: 'Foute steal', text: `${t.failedSteal} 🍺` },
-    { icon: '⭐', label: 'Perfect', text: `${t.perfect} 🍺 uitdelen` },
+    { icon: '✕', label: 'Mis', text: `${t.miss} 🍺`, amount: String(t.miss), when: missWhen },
+    { icon: '🍻', label: 'Niemand goed', text: `allen ${t.nobody} 🍺`, amount: `allen ${t.nobody}`, when: 'Mis en niet gestolen: iedereen, bovenop Mis' },
+    { icon: '🦊', label: 'Gestolen', text: `${t.stolen} 🍺, steler deelt ${t.thiefGives} uit`, amount: String(t.stolen), when: `Jij drinkt, de steler deelt ${t.thiefGives} uit` },
+    { icon: '⚡', label: 'Foute steal', text: `${t.failedSteal} 🍺`, amount: String(t.failedSteal), when: 'Je steal was fout, of de ander lag goed' },
+    { icon: '⭐', label: 'Perfect', text: `${t.perfect} 🍺 uitdelen`, amount: `${t.perfect} uitdelen`, when: perfectWhen },
     // In Pro/Expert kost een foute titel de kaart zelf; dan geldt "Mis".
-    ...(level === 'original' ? [{ icon: '🎤', label: 'Titel fout', text: `${t.claimWrong} 🍺` }] : []),
-    { icon: '🏁', label: 'Laatste', text: `${t.last} 🍺` },
-    { icon: '🍻', label: 'Niemand goed', text: `allen ${t.nobody} 🍺` },
-    { icon: '🤝', label: 'Gelijke stand', text: `allen ${t.tie} 🍺` },
+    ...(level === 'original'
+      ? [{ icon: '🎤', label: 'Titel fout', text: `${t.claimWrong} 🍺`, amount: String(t.claimWrong), when: 'Alleen als je titel + artiest aanzette' }]
+      : []),
+    { icon: '🏁', label: 'Laatste', text: `${t.last} 🍺`, amount: String(t.last), when: 'Na elke ronde: minste kaarten, bij gelijk minste tokens' },
+    { icon: '🤝', label: 'Gelijke stand', text: `allen ${t.tie} 🍺`, amount: `allen ${t.tie}`, when: 'Na elke ronde, als iedereen gelijk staat' },
   ];
 }
 

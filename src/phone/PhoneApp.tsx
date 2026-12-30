@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePhone, useWakeLock, vibrate } from './usePhone';
 import { sipRows, type PublicPlayer, type PublicSpectator, type PublicState } from '../game/public';
-import { DRINK_LEVELS, DRINK_LEVEL_NAMES, GOALS, LEVELS, LEVEL_NAMES, LEVEL_TOKENS, PLACE_TIMES, PLAYER_COLORS, WATER_NOTE, drawProgress, drinkRules, gapNeighbours } from '../game/rules';
+import { DRINK_LEVELS, DRINK_LEVEL_NAMES, GOALS, LEVELS, LEVEL_NAMES, LEVEL_TOKENS, PLACE_TIMES, PLAYER_COLORS, drawProgress, drinkRules, gapNeighbours, validateEditName } from '../game/rules';
 import type { Card, Level } from '../game/types';
 import { Avatar, PCard, PBigCard, PMystery, ReactBar, Ring, YearWheel, useCountdown } from '../ui/components';
 import { cleanCode } from '../net/messages';
@@ -434,11 +434,6 @@ function DrinkRules({ pub }: { pub: PublicState }) {
           .join(' · ')}{' '}
         · Verliezer trekt een bak!
       </div>
-      {drinkLevel === 'extreem' && (
-        <div className="water" data-testid="water">
-          💧 {WATER_NOTE}
-        </div>
-      )}
     </div>
   );
 }
