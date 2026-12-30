@@ -25,7 +25,7 @@ function send(s: GameState, playerId: string, ev: Record<string, unknown>, now =
   return apply(s, { ...ev, playerId, secret, actionId: aid(), now } as GameEvent);
 }
 
-function ev(s: GameState, event: Omit<GameEvent, 'now'>, now = s.now + 100) {
+function ev(s: GameState, event: Record<string, unknown>, now = s.now + 100) {
   return apply(s, { ...event, now } as GameEvent);
 }
 

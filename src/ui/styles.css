@@ -798,4 +798,10 @@ input{font:inherit;color:inherit}
 .tvgive-btns{display:flex;flex-wrap:wrap;gap:6px}
 .tvgive-btn{display:flex;align-items:center;gap:6px;background:var(--pruim);border:2px solid var(--mint);border-radius:999px;padding:4px 12px 4px 6px;font-size:20px;font-weight:800;color:var(--creme);white-space:nowrap}
 .tvgive-btn:hover{background:rgba(52,224,143,.18)}
+.tv10 .bottombar .waithost.tvgive{padding:6px 12px;gap:10px}
+.tv10 .tvgive-row{gap:6px}
+.tv10 .tvgive-lbl{font-size:17px}
+.tv10 .tvgive-btns{gap:4px}
+.tv10 .tvgive-btn{font-size:15px;padding:2px 8px 2px 4px;gap:5px}
+.tv10 .tvgive-btn .av{width:20px !important;height:20px !important;font-size:11px !important}
 .tv .bottombar .waithost .tvclick:disabled{opacity:.5;cursor:default;color:var(--gedempt)}
