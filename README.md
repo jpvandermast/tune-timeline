@@ -44,6 +44,10 @@ Werkt:
 - **Titel + artiest:** eerst het oordeel van de host, daarna dezelfde pauze. Tussenstand en winnaar komen pas na de pauze.
 - Hostpauze: de resterende tijd loopt daarna verder. Tv herladen: het kaartje blijft en de 10 s beginnen opnieuw.
 
+### Ronde 04: nog te bouwen (`docs/r04-1-eisen.md`)
+
+Elke slok telt mee (eerst uitdelen, dan pas doorgaan), slokken volgen een omgedraaide uitslag, duidelijkere uitleg, naam aanpassen in de lobby en een test die hele potjes speelt. Ontwerp: `docs/ontwerp/r04-ontwerp.html`.
+
 Keuzes die ik zelf maakte (staan niet letterlijk in CONCEPT): late instappers krijgen de start-tokens van het gekozen niveau; in Expert mag een steler ook op de plek van de actieve speler (net als in Pro) en moet een steler ook een jaar kiezen; als een kandidaat-steler in Pro/Expert wordt afgekeurd, gaat de kaart weg (geen tweede stemronde).
 
 Niet zelf te testen (alleen met nep-speler en browsertabbladen): echte Spotify-weergave (SDK, fade-in/-out, de terugvaloptie met de echte Spotify-app, een echt verlopen token), echte telefoons (iPhone/Android, trillen, wake lock, vergrendelen) en wifi/4G-wissels. Zie het testplan in `docs/04-prompt-claude-code.md` hoofdstuk 8.
