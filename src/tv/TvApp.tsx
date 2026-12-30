@@ -640,7 +640,8 @@ function Explain({ s, room, lokaal, onDone }: { s: GameState; room: Room; lokaal
                   <b>
                     {r.icon} {r.label}
                   </b>
-                  <span>{r.text}</span>
+                  <span>{r.amount}</span>
+                  <small>{r.when}</small>
                 </div>
               ))}
               <div className="udr bak">
@@ -1191,11 +1192,50 @@ interface HostActs {
   judge: (ok: boolean, target?: string) => void;
   confirm: () => void;
   proceed: () => void;
+  giveSips: (drinkId: string, targetId: string) => void;
 }
 
-/** Wacht op "Doorgaan" van de host (in de onderbalk, i.p.v. de tijdbalk); de tv heeft dezelfde knop als noodknop. */
+/** Wacht op "Doorgaan" van de host (in de onderbalk, i.p.v. de tijdbalk); de tv heeft dezelfde knop (en uitdeelknoppen) als noodknop. */
 function waitProceed(s: GameState, acts: HostActs): ReactNode | undefined {
   if (!s.waitProceed) return undefined;
+  const openGives = s.settings.drinking ? (s.drinks ?? []).filter((d) => d.kind === 'give' && !d.targetId) : [];
+  if (openGives.length > 0) {
+    const pubPlayers = toPublic(s).players;
+    return (
+      <div className="waithost tvgive" data-testid="tv-wacht-doorgaan">
+        <div className="tvgive-list">
+          {openGives.map((d) => {
+            const giver = nm(s, d.playerId);
+            const sipTxt = `${d.sips} ${d.sips === 1 ? 'slok' : 'slokken'}`;
+            const targets = pubPlayers.filter((x) => x.id !== d.playerId);
+            return (
+              <div key={d.id} className="tvgive-row" data-testid="tv-uitdelen">
+                <span className="tvgive-lbl">
+                  👉 {giver?.name ?? '?'} deelt {sipTxt} uit aan:
+                </span>
+                <div className="tvgive-btns">
+                  {targets.map((o) => (
+                    <button
+                      key={o.id}
+                      className="tvgive-btn"
+                      onClick={() => acts.giveSips(d.id, o.id)}
+                      data-testid={`tv-geef-${o.name}`}
+                    >
+                      <Avatar p={o} all={pubPlayers} style={{ width: 28, height: 28, fontSize: 14 }} />
+                      <span>{o.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <button className="btn-tv sec tvclick" disabled data-testid="tv-doorgaan">
+          Eerst nog uitdelen
+        </button>
+      </div>
+    );
+  }
   const host = nm(s, s.hostId);
   return (
     <div className="waithost" data-testid="tv-wacht-doorgaan">
@@ -1555,7 +1595,7 @@ function Overview({ s }: { s: GameState }) {
         {drinking && (
           <div className="siplist" data-testid="tv-slokkenlijst">
             <h3>
-              🍺 Slokken{teams && <small>per teamlid (iedereen drinkt mee)</small>}
+              🍺 Slokken{teams && <small>zoveel nam ieder teamlid</small>}
             </h3>
             {sips.map(({ player: p, sips: n, bak }) => (
               <div key={p.id} className={`siprow ${bak ? 'bak' : ''}`}>
@@ -1837,7 +1877,7 @@ export default function TvApp() {
     );
   }
 
-  const acts: HostActs = { judge: g.judge, confirm: g.confirmJudge, proceed: g.proceed };
+  const acts: HostActs = { judge: g.judge, confirm: g.confirmJudge, proceed: g.proceed, giveSips: g.giveSips };
   const winnerFor = s.phase === 'winner' ? Date.now() - s.phaseStartedAt : 0;
   const overview = s.phase === 'winner' && winnerFor > 8000 * tempo(s);
   let screen: ReactNode;

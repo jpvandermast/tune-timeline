@@ -8,7 +8,6 @@ import type { GameEvent, GameState, Settings, Song } from '../src/game/types';
 
 const SHOTS = 'docs/screenshots/r02';
 mkdirSync(SHOTS, { recursive: true });
-const WATER = 'Water of overslaan mag altijd';
 
 const tvState = (tv: Page) => tv.evaluate(() => (window as unknown as { __tt: () => unknown }).__tt()) as Promise<GameState>;
 const setTv = (tv: Page, st: unknown) => tv.evaluate((x) => (window as unknown as { __ttSet: (s: unknown) => void }).__ttSet(x), st);
@@ -144,10 +143,10 @@ test('A + C: niveau kiezen, uitleg, loting, tv herladen, eerste beurt en opnieuw
     await host.getByTestId(`drank-${id}`).click();
     await expect(tv.getByTestId('tv-drankniveau')).toContainText(naam);
     for (const p of [host, daan]) await expect(p.getByTestId('drank-uitleg')).toContainText(mis);
-    await expect(tv.getByTestId('tv-water')).toHaveCount(id === 'extreem' ? 1 : 0);
-    await expect(daan.getByTestId('water')).toHaveCount(id === 'extreem' ? 1 : 0);
+    // Ronde 04 (D1): watertekst is overal weg.
+    await expect(tv.getByTestId('tv-water')).toHaveCount(0);
+    await expect(daan.getByTestId('water')).toHaveCount(0);
   }
-  await expect(tv.getByTestId('tv-water')).toContainText(WATER);
   await expect(host.getByTestId('begint-oudste')).toHaveClass('on');
   await host.getByTestId('begint-willekeurig').click();
   await expect(tv.getByTestId('tv-beginner')).toContainText('willekeurig');
@@ -160,9 +159,9 @@ test('A + C: niveau kiezen, uitleg, loting, tv herladen, eerste beurt en opnieuw
   await noHScroll(daan);
 
   await host.getByTestId('start').click();
-  await expect(tv.getByTestId('uitleg-drank')).toContainText('6 🍺');
-  await expect(tv.getByTestId('tv-water')).toContainText(WATER);
-  await expect(daan.getByTestId('uitleg-telefoon')).toContainText(WATER);
+  await expect(tv.getByTestId('uitleg-drank')).toContainText('6');
+  await expect(tv.getByTestId('tv-water')).toHaveCount(0);
+  await expect(daan.getByTestId('uitleg-telefoon')).not.toContainText('Water of overslaan');
   await expect(daan.getByTestId('uitleg-telefoon')).toContainText('loot de tv wie begint');
   await tvFits(tv, '.ublok, .udr, .udlevel, .bottombar', ['.uitleg', '.udrink', '.tvclick', '.bottombar']);
   await tv.screenshot({ path: `${SHOTS}/04-tv-uitleg-extreem.png` });
@@ -264,7 +263,7 @@ for (const teams of [false, true]) {
     // Lobby en uitleg met een volle kamer
     const lobby = ten(now, code, settings);
     await setTv(tv, { ...lobby, version: 100 });
-    await expect(tv.getByTestId('tv-water')).toBeVisible();
+    await expect(tv.getByTestId('tv-drankniveau')).toBeVisible();
     await tv.waitForTimeout(600); // pop-animatie van de stoelen
     await tvFits(tv, '.pill, .seat, .advice, .lobbyhint', ['.pill', '.lobbyhint', '.advice', '.seats']);
     await tv.screenshot({ path: `${SHOTS}/${nr(10)}-tv-lobby-${wie}.png` });
@@ -292,7 +291,7 @@ for (const teams of [false, true]) {
     await expect(list.locator('.siprow').first()).toContainText('57 + bak');
     await expect(list.locator('.siprow').last()).toContainText('4');
     if (teams) {
-      await expect(list).toContainText('per teamlid');
+      await expect(list).toContainText('zoveel nam ieder teamlid');
       await expect(list.locator('.siprow').first()).toContainText('Willemijntje, Sebastiaanus');
     }
     await tvFits(tv, '.rk, .siplist, .siprow, .prize, .skipped, .ovhost', ['.ranks', '.siplist', '.prizes']);
