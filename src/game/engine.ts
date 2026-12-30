@@ -49,6 +49,7 @@ import {
   neighbours,
   oldestStartIndex,
   songToCard,
+  validateEditName,
 } from './rules';
 import { next, shuffle } from './rng';
 
@@ -305,16 +306,28 @@ function cleanMembers(raw: unknown): string[] | undefined {
 function handleJoin(s: GameState, e: Extract<GameEvent, { type: 'join' }>, fx: Effect[]) {
   const existing = byId(s, e.playerId);
   const maxLen = s.settings.teams ? 14 : 10;
-  const name = e.name.trim().slice(0, maxLen);
   const members = cleanMembers(e.members);
-  const inLobby = s.phase === 'lobby' || s.phase === 'explain';
   if (existing) {
-    if (existing.secret !== e.secret) return;
-    if (inLobby && name) existing.name = name;
-    if (inLobby && members) existing.members = members;
-    if (inLobby && validColor(s, e.color, existing.id)) existing.color = e.color;
+    if (existing.secret !== e.secret || s.phase !== 'lobby') return;
+    const { name, error } = validateEditName(e.name, existing.name, s.players, existing.id, maxLen);
+    if (error) {
+      reply(fx, e.playerId, error);
+      return;
+    }
+    if (!validColor(s, e.color, existing.id)) {
+      reply(fx, e.playerId, 'Die kleur is net gekozen. Kies een andere.');
+      return;
+    }
+    existing.name = name;
+    existing.color = e.color;
+    if (Array.isArray(e.members)) {
+      if (members) existing.members = members;
+      else delete existing.members;
+    }
     return;
   }
+  const name = e.name.trim().slice(0, maxLen);
+  const inLobby = s.phase === 'lobby' || s.phase === 'explain';
   if (s.spectators.some((x) => x.id === e.playerId)) return;
   if (!name) return;
   const lateOk = !inLobby && s.phase !== 'winner' && s.round <= LATE_JOIN_ROUNDS;

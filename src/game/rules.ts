@@ -183,6 +183,24 @@ export function drinkRules(drinkLevel: DrinkLevel, level: Level): { icon: string
   ];
 }
 
+/** Controleert een aangepaste naam in de lobby (gedeeld tussen telefoon en tv). */
+export function validateEditName(
+  raw: string,
+  currentName: string,
+  players: { id: string; name: string }[],
+  selfId: string,
+  maxLen: number,
+): { name: string; error: string | null } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { name: '', error: 'Vul een naam in.' };
+  if (trimmed === currentName) return { name: currentName, error: null };
+  const name = trimmed.slice(0, maxLen);
+  if (players.some((p) => p.id !== selfId && p.name.toLowerCase() === name.toLowerCase())) {
+    return { name, error: 'Die naam is al gekozen. Kies een andere.' };
+  }
+  return { name, error: null };
+}
+
 export const PLAYER_COLORS = [
   { key: 'zon', name: 'Zon', hex: '#FFD23F' },
   { key: 'mandarijn', name: 'Mandarijn', hex: '#FF8C42' },
