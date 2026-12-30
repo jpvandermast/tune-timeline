@@ -1492,7 +1492,7 @@ function applyRevealDrinks(s: GameState, fx: Effect[], delayMs: number) {
     addDrink(s, 'give', r.playerId, n.perfect, 'Perfecte beurt! Deel uit', 'perfect');
   }
   for (const st of r.steals) {
-    if (st.outcome === 'lost') addDrink(s, 'drink', st.playerId, n.failedSteal, 'Mislukte steal', 'steal');
+    if (st.outcome === 'lost' && byId(s, st.playerId)) addDrink(s, 'drink', st.playerId, n.failedSteal, 'Mislukte steal', 'steal');
   }
   if (s.drinks.length > 0) fx.push({ type: 'sound', sound: 'cheers', delayMs });
 }
@@ -1703,6 +1703,11 @@ function removePlayer(s: GameState, host: Player, target: string, fx: Effect[]) 
     return;
   }
   const activeCardPause = activeInReveal && s.cardPause;
+  if (activeCardPause && s.settings.drinking && s.drinks.some((d) => d.kind === 'give' && !d.targetId && d.playerId !== target)) {
+    // Weghalen gaat meteen door naar de volgende beurt; de open slokken van een ander mogen dan niet wegvallen.
+    reply(fx, host.id, 'Deel eerst de slokken uit. Daarna kan deze speler eruit.');
+    return;
+  }
   const wasLastOfRound = activeCardPause && (s.turnIndex + 1) % s.players.length === s.startIndex;
   if (t?.playerId === target && ['turnStart', 'placing', 'stealing'].includes(s.phase)) {
     skipTurn(s, fx); // zet turnIndex al op de volgende speler
@@ -1713,9 +1718,9 @@ function removePlayer(s: GameState, host: Player, target: string, fx: Effect[]) 
     s.turn.stealEligible = s.turn.stealEligible.filter((x) => x !== target);
     delete s.turn.guesses[target];
   }
-  // Openstaande uitdeelbeurt en eigen straffen van de weggehaalde speler verdwijnen uit beeld.
+  // Openstaande uitdeelbeurt en de slokken van de weggehaalde speler zelf verdwijnen uit beeld.
   s.drinks = (s.drinks ?? []).filter(
-    (d) => !((d.kind === 'give' && !d.targetId && d.playerId === target) || (d.kind === 'drink' && d.playerId === target)),
+    (d) => !(d.targetId === target || (d.playerId === target && (d.kind === 'drink' || !d.targetId))),
   );
   s.reclaims = s.reclaims.filter((r) => r.target !== target);
   const name = s.players[idx].name;
@@ -1759,7 +1764,8 @@ function removePlayer(s: GameState, host: Player, target: string, fx: Effect[]) 
     }
   } else {
     autoAssignTwoPlayerGives(s);
-    syncDrinkTimer(s);
+    // Zonder slokken loopt de gewone timer gewoon door.
+    if (s.waitProceed) syncDrinkTimer(s);
   }
   s.notice = { kind: 'info', text: `${name} is uit het spel gehaald`, until: s.now + 3000 };
   if (s.phase === 'stealing') maybeCloseSteal(s, fx);

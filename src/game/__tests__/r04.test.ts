@@ -1,6 +1,6 @@
 // Ronde 04 (docs/r04-1-eisen.md): slokken kloppen altijd, naam aanpassen in de lobby, en 200+ potjes simulatie.
 import { describe, expect, it } from 'vitest';
-import { apply, createGame, hasOpenGives, migrate } from '../engine';
+import { apply, createGame, hasOpenGives, migrate, newTurn } from '../engine';
 import { sipRows, toPublic } from '../public';
 import { DRINK_LEVELS, LEVELS, PLAYER_COLORS, SIPS, TIMES, drinkRules } from '../rules';
 import { next } from '../rng';
@@ -563,6 +563,46 @@ describe('Ronde 04 — Omdraaien randgevallen, pauze, weghalen, herladen en migr
     const s2 = ev(s1, { type: 'tvGiveSips', drinkId: 'g2', targetId: 'p1' }).state;
     expect(sipsMap(s2)).toEqual({ p0: 2, p1: 2, p2: 0 });
     expect(send(s2, 'p0', { type: 'proceed' }).state.phase).toBe('turnStart');
+  });
+});
+
+describe('Ronde 04 — review: speler weghalen laat geen slokken wegvallen', () => {
+  // 3 spelers: A legt mis, B steelt en moet nog uitdelen, het grote kaartje staat er.
+  const stolen = () => {
+    let s = createGame({ code: 'TEST', songs: [], seed: 1, now: 1000, settings: { drinking: true } });
+    ['A', 'B', 'C'].forEach((id, i) => {
+      s = apply(s, { type: 'join', actionId: `j${id}`, playerId: id, secret: id, name: id, color: PLAYER_COLORS[i].hex, now: 1000 }).state;
+    });
+    s.hostId = 'C';
+    s.phase = 'reveal';
+    s.turn = newTurn('A');
+    s.cardPause = true;
+    s.waitProceed = true;
+    s.drinks = [
+      { id: 'd1', kind: 'drink', playerId: 'A', sips: 2, reason: 'Mis & gestolen!', scope: 'place' },
+      { id: 'd2', kind: 'give', playerId: 'B', sips: 2, reason: 'Gestolen! Deel uit', scope: 'place', targetId: null },
+    ];
+    return s;
+  };
+  const host = (s: GameState, id: string, e: object) =>
+    apply(s, { actionId: id, playerId: 'C', secret: 'C', now: 2000, ...e } as GameEvent);
+
+  it('actieve speler weghalen wacht tot de steler heeft uitgedeeld', () => {
+    const no = host(stolen(), 'r1', { type: 'removePlayer', target: 'A' });
+    expect(no.state.players).toHaveLength(3);
+    expect(no.state.drinks.some((d) => d.id === 'd2')).toBe(true);
+    expect(no.effects).toContainEqual(expect.objectContaining({ type: 'reply', playerId: 'C' }));
+    const given = host(no.state, 'g1', { type: 'giveSips', drinkId: 'd2', targetId: 'C' }).state;
+    const yes = host(given, 'r2', { type: 'removePlayer', target: 'A' }).state;
+    expect(yes.players.map((p) => p.id)).toEqual(['B', 'C']);
+    expect(yes.players.find((p) => p.id === 'C')!.stats.sips).toBe(2);
+  });
+
+  it('wie weg is, staat niet meer als ontvanger in beeld', () => {
+    const s = stolen();
+    s.drinks[1].targetId = 'A';
+    s.turn = newTurn('B');
+    expect(host(s, 'r3', { type: 'removePlayer', target: 'A' }).state.drinks).toEqual([]);
   });
 });
 

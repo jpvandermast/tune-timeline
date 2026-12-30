@@ -110,7 +110,7 @@ function DrinkBar({ s, delayed, top, flow }: { s: GameState; delayed?: boolean; 
                     🍺 {teamLabel(target, withMembers)}: {sipTxt}!
                   </b>
                   <span>
-                    uitgedeeld door {who?.name ?? '?'}
+                    {who ? `uitgedeeld door ${who.name}` : d.reason}
                     {teams ? ' · heel het team drinkt!' : ''}
                   </span>
                 </div>
