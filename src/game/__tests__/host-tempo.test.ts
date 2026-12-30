@@ -142,7 +142,7 @@ describe('A. Doorgaan pas als de host klikt (als er slokken zijn)', () => {
     sim.advance(10_000);
     expect(['turnStart', 'standings']).toContain(sim.state.phase);
   });
-  it('A4: Doorgaan mag terwijl uitdelen nog openstaat; uitdelen kan tijdens het wachten', () => {
+  it('A4/B1: Doorgaan is geblokkeerd terwijl uitdelen nog openstaat; na uitdelen mag Doorgaan wel', () => {
     const { sim, active, others } = placing();
     lockAndReveal(sim, active, others, 1, true);
     sim.advance(5000);
@@ -151,7 +151,10 @@ describe('A. Doorgaan pas als de host klikt (als er slokken zijn)', () => {
     const give = sim.state.drinks.find((d) => d.kind === 'give' && d.playerId === active)!;
     expect(give).toBeDefined();
     expect(sim.state.waitProceed).toBe(true);
-    // Doorgaan zonder dat er uitgedeeld is.
+    // Doorgaan zonder dat er uitgedeeld is wordt genegeerd (ronde 04, B1).
+    sim.intent('p0', 'proceed');
+    expect(sim.state.phase).toBe('objection');
+    sim.intent(active, 'giveSips', { drinkId: give.id, targetId: others[0] });
     sim.intent('p0', 'proceed');
     expect(['turnStart', 'standings']).toContain(sim.state.phase);
   });
@@ -382,13 +385,19 @@ describe('C. Noodknop en randgevallen', () => {
     sim.intent('p0', 'proceed');
     expect(['turnStart', 'standings']).toContain(sim.state.phase);
   });
-  it('C5: plaatsing omdraaien werkt tijdens het wachten; wachten blijft', () => {
+  it('C5/r04: plaatsing omdraaien naar goed zonder slokken zet 10 s pauze; terug naar mis wacht weer', () => {
     const { sim, active, others } = placing();
     lockAndReveal(sim, active, others, 3);
     sim.advance(5000);
     sim.intent('p0', 'flipVerdict');
     expect(sim.state.reveal!.correct).toBe(true);
     expect(P(sim, active).cards.some((c) => c.songId === 'raadsel')).toBe(true);
+    // Geen slokken meer na omdraaien -> gewone 10 s pauze (ronde 04).
+    expect(sim.state.waitProceed).toBe(false);
+    expect(sim.state.deadline).toBe(sim.now + 10_000);
+    // Weer terug naar mis -> slokken terug, wacht weer op Doorgaan.
+    sim.intent('p0', 'flipVerdict');
+    expect(sim.state.reveal!.correct).toBe(false);
     expect(sim.state).toMatchObject({ waitProceed: true, deadline: null });
   });
   it('C5: titel + artiest omdraaien tijdens het wachten zet geen timer', () => {

@@ -103,11 +103,9 @@ describe('Teams & Drankspel', () => {
     const give = s.drinks.find((d) => d.kind === 'give' && d.playerId === active.id);
     expect(give).toBeDefined();
     expect(give!.sips).toBe(2);
-
-    const beforeSips = s.players.find((p) => p.id === other.id)!.stats.sips;
-    s = intent(s, active.id, active.secret, { type: 'giveSips', drinkId: give!.id, targetId: other.id });
-    expect(s.players.find((p) => p.id === other.id)!.stats.sips).toBe(beforeSips + 2);
-    expect(s.notice?.kind).toBe('drink');
+    // Met 2 spelers gaan de slokken meteen vanzelf naar de ander (ronde 04, B6).
+    expect(give!.targetId).toBe(other.id);
+    expect(s.players.find((p) => p.id === other.id)!.stats.sips).toBe(2);
 
     // Simuleer winst van active → other moet bak trekken
     const winState = structuredClone(s);

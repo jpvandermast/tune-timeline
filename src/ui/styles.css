@@ -656,7 +656,6 @@ input{font:inherit;color:inherit}
 .drinkbar.compact .dpill .dic{font-size:28px}
 
 /* ---- ronde 02: drankniveaus, slokkenlijst, loting ---- */
-.pill.water{background:rgba(59,201,245,.14);border:2px solid #3BC9F5;color:#9be4fb}
 .udr{padding:12px 8px;gap:4px}
 .udr b{font-size:20px;white-space:nowrap}
 .udr span{font-size:22px;line-height:1.15}
@@ -689,7 +688,6 @@ input{font:inherit;color:inherit}
 .phone .seg.four button{font-size:16px;padding:0}
 .drules{margin-top:12px;background:var(--pruim);border-radius:14px;padding:10px 12px;font-size:15px;line-height:1.4;color:var(--gedempt);font-weight:600}
 .drules b{color:var(--creme)}
-.drules .water{color:#9be4fb;font-weight:800;margin-top:4px}
 .winbtns{width:100%;display:flex;flex-direction:column;gap:10px}
 .winbtns.row{flex-direction:row}
 .winbtns.row .pbtn{flex:1 1 0 !important;font-size:17px;height:56px;padding:0 6px}
@@ -776,3 +774,34 @@ input{font:inherit;color:inherit}
 .pcp.tight .pgive-btn span{min-width:0;overflow-wrap:anywhere}
 .cpact .ph2{font-size:13px;line-height:1.2}
 .cpact .pdover{max-height:80px}
+
+/* ---- ronde 04: naam aanpassen, uitdelen blokkeren, uitleg-lijst ---- */
+.phone .edit{min-height:44px;padding:0 14px;border-radius:12px;background:var(--pruim2);color:var(--amber);font-weight:800;font-size:16px;margin-left:auto;flex:0 0 auto}
+.li.mine{box-shadow:inset 0 0 0 2px var(--amber)}
+.phone .teammem-in{font-size:16px;height:48px}
+.err{color:#ff9aa4;font-weight:700;font-size:15px;margin-top:8px}
+.openg{background:var(--pruim);border:2px solid var(--mint);border-radius:16px;padding:12px;max-height:210px;overflow-y:auto}
+.openg b{font:700 18px var(--disp)}
+.pgive-btn{min-height:44px}
+.legend{display:grid;gap:8px;margin-top:12px}
+.legend div{display:grid;grid-template-columns:28px 1fr auto;gap:8px;background:var(--pruim);border-radius:12px;padding:10px 12px;font-size:16px;font-weight:700;align-items:center}
+.legend small{display:block;color:var(--gedempt);font-weight:600;font-size:14px;line-height:1.35}
+.legend span:last-child{color:var(--amber);font:700 17px var(--disp);text-align:right}
+@media(max-width:380px){.phone .colors{grid-template-columns:repeat(5,48px);gap:10px}.phone .colors button{width:48px;height:48px}}
+
+/* tv: uitdelen-noodknoppen in onderbalk + voorwaarden in uitleg */
+.udr small{font-size:15px;color:var(--gedempt);font-weight:600;line-height:1.2}
+.tv .bottombar .waithost.tvgive{height:auto;min-height:72px;padding:8px 16px;gap:14px;white-space:normal}
+.tvgive-list{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.tvgive-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tvgive-lbl{font-size:22px;font-weight:800;color:var(--creme);white-space:nowrap}
+.tvgive-btns{display:flex;flex-wrap:wrap;gap:6px}
+.tvgive-btn{display:flex;align-items:center;gap:6px;background:var(--pruim);border:2px solid var(--mint);border-radius:999px;padding:4px 12px 4px 6px;font-size:20px;font-weight:800;color:var(--creme);white-space:nowrap}
+.tvgive-btn:hover{background:rgba(52,224,143,.18)}
+.tv10 .bottombar .waithost.tvgive{padding:6px 12px;gap:10px}
+.tv10 .tvgive-row{gap:6px}
+.tv10 .tvgive-lbl{font-size:17px}
+.tv10 .tvgive-btns{gap:4px}
+.tv10 .tvgive-btn{font-size:15px;padding:2px 8px 2px 4px;gap:5px}
+.tv10 .tvgive-btn .av{width:20px !important;height:20px !important;font-size:11px !important}
+.tv .bottombar .waithost .tvclick:disabled{opacity:.5;cursor:default;color:var(--gedempt)}

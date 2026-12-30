@@ -161,13 +161,13 @@ test('Original + drankspel: host beoordeelt, wisselt, bevestigt, Doorgaan, tv-no
   await expect.poll(async () => (await tvState(tv)).objection?.result?.ok).toBe(true);
   let st = await tvState(tv);
   expect(st.players.find((p) => p.name === 'Daan')!.tokens).toBe(t0 + 1); // token erbij
-  // Slokken (Perfecte beurt: Daan deelt uit) → wachten op Doorgaan
+  // Slokken (Perfecte beurt: Daan deelt uit) → wachten op uitdelen en Doorgaan (ronde 04: B1/B2/B3)
   expect(st.waitProceed).toBe(true);
   expect(st.deadline).toBeNull();
-  await expect(tv.getByTestId('tv-wacht-doorgaan')).toContainText('Josse');
-  await expect(host.getByTestId('doorgaan')).toBeVisible();
-  await expect(host.getByTestId('slokken-overzicht')).toContainText('Daan deelt 2 slokken uit');
-  await expect(mila.getByTestId('wacht-doorgaan')).toContainText('Wachten tot Josse doorgaat');
+  await expect(tv.getByTestId('tv-wacht-doorgaan')).toContainText('Daan');
+  await expect(host.getByTestId('doorgaan')).toBeDisabled();
+  await expect(host.getByTestId('host-uitdelen')).toContainText('Daan deelt 2 slokken uit');
+  await expect(mila.getByTestId('wacht-doorgaan')).toContainText('Wachten tot Daan uitdeelt');
   await expect(daan.getByTestId('telefoon-drank')).toContainText('Deel 2 slokken uit');
   await tv.screenshot({ path: `${SHOTS}/05-tv-goedgekeurd-wacht-op-doorgaan.png` });
   await host.screenshot({ path: `${SHOTS}/06-telefoon-host-doorgaan.png` });
@@ -221,6 +221,7 @@ test('Original + drankspel: host beoordeelt, wisselt, bevestigt, Doorgaan, tv-no
   await host.getByTestId('bevestigen').click();
   await expect.poll(async () => (await tvState(tv)).objection?.result?.ok).toBe(true);
   expect((await tvState(tv)).players.find((p) => p.name === 'Josse')!.tokens).toBe(Math.min(5, j0 + 1));
+  await host.getByTestId('geef-slok-Daan').click();
   await host.getByTestId('doorgaan').click();
 
   // ---- Tussenstand met "Laatste plek"/"Gelijke stand": wacht op Doorgaan ----

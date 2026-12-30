@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePhone, useWakeLock, vibrate } from './usePhone';
 import { sipRows, type PublicPlayer, type PublicSpectator, type PublicState } from '../game/public';
-import { DRINK_LEVELS, DRINK_LEVEL_NAMES, GOALS, LEVELS, LEVEL_NAMES, LEVEL_TOKENS, PLACE_TIMES, PLAYER_COLORS, WATER_NOTE, drawProgress, drinkRules, gapNeighbours } from '../game/rules';
+import { DRINK_LEVELS, DRINK_LEVEL_NAMES, GOALS, LEVELS, LEVEL_NAMES, LEVEL_TOKENS, PLACE_TIMES, PLAYER_COLORS, drawProgress, drinkRules, gapNeighbours, validateEditName } from '../game/rules';
 import type { Card, Level } from '../game/types';
 import { Avatar, PCard, PBigCard, PMystery, ReactBar, Ring, YearWheel, useCountdown } from '../ui/components';
 import { cleanCode } from '../net/messages';
@@ -434,139 +434,311 @@ function DrinkRules({ pub }: { pub: PublicState }) {
           .join(' · ')}{' '}
         · Verliezer trekt een bak!
       </div>
-      {drinkLevel === 'extreem' && (
-        <div className="water" data-testid="water">
-          💧 {WATER_NOTE}
-        </div>
-      )}
     </div>
   );
 }
 
-function Waiting({ pub, me, send, busy, isHost }: { pub: PublicState; me: PublicPlayer; send: Send; busy: Busy; isHost: boolean }) {
+function Waiting({
+  pub,
+  me,
+  send,
+  busy,
+  isHost,
+  common,
+}: {
+  pub: PublicState;
+  me: PublicPlayer;
+  send: Send;
+  busy: Busy;
+  isHost: boolean;
+  common: Common;
+}) {
   const enough = pub.players.length >= 2;
-  return (
-    <>
-      <div className="ph1">Je zit erin, {me.name}!</div>
-      <div className="ph2">{isHost ? 'Jij bent de host: jij start het spel.' : 'Wacht tot de host start. Je scherm blijft aan.'}</div>
-      <div className="list" data-testid="spelerslijst">
-        {pub.players.map((p) => (
-          <div key={p.id} className="li">
-            <Avatar p={p} all={pub.players} />
-            <div style={{ minWidth: 0 }}>
-              <div>{p.name}</div>
-              {pub.settings.teams && p.members?.length ? (
-                <div style={{ fontSize: 13, color: 'var(--gedempt)', fontWeight: 600 }}>{p.members.join(' · ')}</div>
-              ) : null}
-            </div>
-            <span className="r">{p.id === me.id ? 'jij' : p.id === pub.hostId ? 'host' : '✓'}</span>
-          </div>
-        ))}
-      </div>
-      {!isHost && pub.settings.drinking && <DrinkRules pub={pub} />}
-      {pub.settings.reactions && (
-        <>
-          <div className="ph2" style={{ marginTop: 16 }}>
-            Stuur iets naar de tv:
-          </div>
-          <ReactBar onReact={(e) => send('react', { emoji: e })} />
-        </>
-      )}
-      {isHost && (
-        <>
-          <div className="lbl">Niveau</div>
-          <div className="seg" data-testid="niveau">
-            {LEVELS.map((l) => (
-              <button key={l} className={pub.settings.level === l ? 'on' : ''} onClick={() => send('settings', { level: l })}>
-                {LEVEL_NAMES[l]}
-              </button>
-            ))}
-          </div>
-          <div className="ph2" style={{ fontSize: 15 }}>
-            {LEVEL_INFO[pub.settings.level]}
-          </div>
-          <div className="lbl">Doel (kaarten om te winnen){pub.players.length >= 8 ? ' · advies: 8' : ''}</div>
-          <div className="seg">
-            {GOALS.map((g) => (
-              <button key={g} className={pub.settings.goal === g ? 'on' : ''} onClick={() => send('settings', { goal: g })}>
-                {g}
-              </button>
-            ))}
-          </div>
-          <div className="lbl">Tijd om te plaatsen</div>
-          <div className="seg">
-            {PLACE_TIMES.map((t) => (
-              <button key={t} className={pub.settings.placeSeconds === t ? 'on' : ''} onClick={() => send('settings', { placeSeconds: t })}>
-                {t ? `${t} s` : 'geen'}
-              </button>
-            ))}
-          </div>
-          <div className="lbl">Speelwijze</div>
-          <div className="seg">
-            <button className={!pub.settings.teams ? 'on' : ''} onClick={() => send('settings', { teams: false })} data-testid="teams-uit">
-              Individueel
+  const [editing, setEditing] = useState<{
+    name: string;
+    color: string;
+    members: [string, string, string];
+    sent: { name: string; color: string; members?: string[] } | null;
+  } | null>(null);
+  const [err, setErr] = useState('');
+  const prevToast = useRef(common.toast);
+
+  // Sluit het formulier zodra de tv de nieuwe gegevens bevestigt.
+  useEffect(() => {
+    if (!editing?.sent) return;
+    const s = editing.sent;
+    const memMatch = !pub.settings.teams || JSON.stringify(me.members ?? []) === JSON.stringify(s.members ?? []);
+    if (me.name === s.name && me.color === s.color && memMatch) {
+      try {
+        localStorage.setItem('tt:name', me.name);
+      } catch {
+        /* privémodus */
+      }
+      setEditing(null);
+      setErr('');
+    }
+  }, [editing, me.name, me.color, me.members, pub.settings.teams]);
+
+  // Weigert de tv alsnog (bv. race condition op naam/kleur), dan blijft het formulier open met de melding.
+  useEffect(() => {
+    if (common.toast && common.toast !== prevToast.current && editing?.sent) {
+      setErr(common.toast);
+      setEditing((cur) => (cur ? { ...cur, sent: null } : null));
+    }
+    prevToast.current = common.toast;
+  }, [common.toast, editing]);
+
+  const startEdit = () => {
+    const m = me.members ?? [];
+    setEditing({ name: me.name, color: me.color, members: [m[0] ?? '', m[1] ?? '', m[2] ?? ''], sent: null });
+    setErr('');
+  };
+
+  const saveEdit = () => {
+    if (!editing) return;
+    const maxLen = pub.settings.teams ? 14 : 10;
+    const { name, error } = validateEditName(editing.name, me.name, pub.players, me.id, maxLen);
+    if (error) {
+      setErr(error);
+      return;
+    }
+    if (pub.players.some((p) => p.id !== me.id && p.color === editing.color)) {
+      setErr('Die kleur is net gekozen. Kies een andere.');
+      return;
+    }
+    const cleanMem = editing.members.map((x) => x.trim().slice(0, 12)).filter(Boolean);
+    const sameMem = !pub.settings.teams || JSON.stringify(me.members ?? []) === JSON.stringify(cleanMem);
+    if (name === me.name && editing.color === me.color && sameMem) {
+      setEditing(null);
+      setErr('');
+      return;
+    }
+    setErr('');
+    setEditing({ ...editing, sent: { name, color: editing.color, members: pub.settings.teams ? cleanMem : undefined } });
+    send('join', {
+      name,
+      color: editing.color,
+      ...(pub.settings.teams ? { members: editing.members } : {}),
+    });
+  };
+
+  if (editing) {
+    const taken = new Set(pub.players.filter((p) => p.id !== me.id).map((p) => p.color));
+    const teams = pub.settings.teams;
+    return (
+      <Shell
+        {...common}
+        act={
+          <>
+            <button className="pbtn sec" onClick={() => { setEditing(null); setErr(''); }} data-testid="bewerk-annuleren">
+              Annuleren
             </button>
-            <button className={pub.settings.teams ? 'on' : ''} onClick={() => send('settings', { teams: true })} data-testid="teams-aan">
-              👥 Teams (2–3)
+            <button className="pbtn" onClick={saveEdit} disabled={Boolean(editing.sent)} data-testid="bewerk-opslaan">
+              Opslaan
             </button>
-          </div>
-          {pub.settings.teams && (
-            <div className="ph2" style={{ fontSize: 14 }}>
-              1 telefoon per team van 2 of 3 spelers. Ideaal met 8–9 man!
+          </>
+        }
+      >
+        <div data-phase="lobby" data-testid="lobby-aanpassen">
+          <div className="ph1">{teams ? 'Jullie team aanpassen' : 'Je naam aanpassen'}</div>
+          <input
+            className="input"
+            value={editing.name}
+            maxLength={teams ? 14 : 10}
+            aria-label={teams ? 'Teamnaam' : 'Naam'}
+            onChange={(e) => {
+              setEditing({ ...editing, name: e.target.value, sent: null });
+              if (err) setErr('');
+            }}
+            data-testid="bewerk-naam"
+          />
+          {err && (
+            <div className="err" role="alert" data-testid="bewerk-fout">
+              {err}
             </div>
           )}
-          <div className="lbl">Drankspel 🍺</div>
-          <div className="seg four">
-            <button className={!pub.settings.drinking ? 'on' : ''} onClick={() => send('settings', { drinking: false })} data-testid="drank-uit">
-              Uit
-            </button>
-            {DRINK_LEVELS.map((l) => (
-              <button
-                key={l}
-                className={pub.settings.drinking && pub.settings.drinkLevel === l ? 'on' : ''}
-                onClick={() => send('settings', { drinking: true, drinkLevel: l })}
-                data-testid={`drank-${l}`}
-              >
-                {DRINK_LEVEL_NAMES[l]}
+          {teams && (
+            <>
+              <div className="ph2" style={{ marginTop: 16, fontWeight: 700, color: 'var(--creme)' }}>
+                Teamleden
+              </div>
+              <div className="teammem-grid">
+                {editing.members.map((val, i) => (
+                  <input
+                    key={i}
+                    className="teammem-in"
+                    value={val}
+                    maxLength={12}
+                    aria-label={`Speler ${i + 1}`}
+                    placeholder={`Speler ${i + 1}`}
+                    onChange={(e) => {
+                      const next = [...editing.members] as [string, string, string];
+                      next[i] = e.target.value;
+                      setEditing({ ...editing, members: next, sent: null });
+                    }}
+                    data-testid={`bewerk-lid-${i}`}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+          <div className="ph1" style={{ marginTop: 22, fontSize: 20 }}>
+            Kleur
+          </div>
+          <div className="colors">
+            {PLAYER_COLORS.map((c, i) => {
+              const isTaken = taken.has(c.hex);
+              return (
+                <button
+                  key={c.key}
+                  aria-label={`Kleur ${i + 1}${isTaken ? ' (bezet)' : ''}`}
+                  disabled={isTaken}
+                  className={`${editing.color === c.hex ? 'sel' : ''} ${isTaken ? 'x' : ''}`}
+                  style={{ background: c.hex }}
+                  onClick={() => {
+                    setEditing({ ...editing, color: c.hex, sent: null });
+                    if (err) setErr('');
+                  }}
+                  data-testid={`bewerk-kleur-${c.key}`}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell {...common}>
+      <div data-phase="lobby">
+        <div className="ph1">Je zit erin, {me.name}!</div>
+        <div className="ph2">{isHost ? 'Jij bent de host: jij start het spel.' : 'Wacht tot de host start. Je scherm blijft aan.'}</div>
+        <div className="list" data-testid="spelerslijst">
+          {pub.players.map((p) => (
+            <div key={p.id} className={`li ${p.id === me.id ? 'mine' : ''}`}>
+              <Avatar p={p} all={pub.players} />
+              <div style={{ minWidth: 0 }}>
+                <div>{p.name}</div>
+                {pub.settings.teams && p.members?.length ? (
+                  <div style={{ fontSize: 14, color: 'var(--gedempt)', fontWeight: 600 }}>{p.members.join(' · ')}</div>
+                ) : null}
+              </div>
+              {p.id === me.id ? (
+                <button className="edit" onClick={startEdit} data-testid="aanpassen">
+                  Aanpassen
+                </button>
+              ) : (
+                <span className="r">{p.id === pub.hostId ? 'host' : '✓'}</span>
+              )}
+            </div>
+          ))}
+        </div>
+        {!isHost && pub.settings.drinking && <DrinkRules pub={pub} />}
+        {pub.settings.reactions && (
+          <>
+            <div className="ph2" style={{ marginTop: 16 }}>
+              Stuur iets naar de tv:
+            </div>
+            <ReactBar onReact={(e) => send('react', { emoji: e })} />
+          </>
+        )}
+        {isHost && (
+          <>
+            <div className="lbl">Niveau</div>
+            <div className="seg" data-testid="niveau">
+              {LEVELS.map((l) => (
+                <button key={l} className={pub.settings.level === l ? 'on' : ''} onClick={() => send('settings', { level: l })}>
+                  {LEVEL_NAMES[l]}
+                </button>
+              ))}
+            </div>
+            <div className="ph2" style={{ fontSize: 15 }}>
+              {LEVEL_INFO[pub.settings.level]}
+            </div>
+            <div className="lbl">Doel (kaarten om te winnen){pub.players.length >= 8 ? ' · advies: 8' : ''}</div>
+            <div className="seg">
+              {GOALS.map((g) => (
+                <button key={g} className={pub.settings.goal === g ? 'on' : ''} onClick={() => send('settings', { goal: g })}>
+                  {g}
+                </button>
+              ))}
+            </div>
+            <div className="lbl">Tijd om te plaatsen</div>
+            <div className="seg">
+              {PLACE_TIMES.map((t) => (
+                <button key={t} className={pub.settings.placeSeconds === t ? 'on' : ''} onClick={() => send('settings', { placeSeconds: t })}>
+                  {t ? `${t} s` : 'geen'}
+                </button>
+              ))}
+            </div>
+            <div className="lbl">Speelwijze</div>
+            <div className="seg">
+              <button className={!pub.settings.teams ? 'on' : ''} onClick={() => send('settings', { teams: false })} data-testid="teams-uit">
+                Individueel
               </button>
-            ))}
-          </div>
-          {pub.settings.drinking && <DrinkRules pub={pub} />}
-          <div className="lbl">Wie begint</div>
-          <div className="seg">
-            <button className={pub.settings.starter === 'oldest' ? 'on' : ''} onClick={() => send('settings', { starter: 'oldest' })} data-testid="begint-oudste">
-              Oudste kaart
+              <button className={pub.settings.teams ? 'on' : ''} onClick={() => send('settings', { teams: true })} data-testid="teams-aan">
+                👥 Teams (2–3)
+              </button>
+            </div>
+            {pub.settings.teams && (
+              <div className="ph2" style={{ fontSize: 14 }}>
+                1 telefoon per team van 2 of 3 spelers. Ideaal met 8–9 man!
+              </div>
+            )}
+            <div className="lbl">Drankspel 🍺</div>
+            <div className="seg four">
+              <button className={!pub.settings.drinking ? 'on' : ''} onClick={() => send('settings', { drinking: false })} data-testid="drank-uit">
+                Uit
+              </button>
+              {DRINK_LEVELS.map((l) => (
+                <button
+                  key={l}
+                  className={pub.settings.drinking && pub.settings.drinkLevel === l ? 'on' : ''}
+                  onClick={() => send('settings', { drinking: true, drinkLevel: l })}
+                  data-testid={`drank-${l}`}
+                >
+                  {DRINK_LEVEL_NAMES[l]}
+                </button>
+              ))}
+            </div>
+            {pub.settings.drinking && <DrinkRules pub={pub} />}
+            <div className="lbl">Wie begint</div>
+            <div className="seg">
+              <button className={pub.settings.starter === 'oldest' ? 'on' : ''} onClick={() => send('settings', { starter: 'oldest' })} data-testid="begint-oudste">
+                Oudste kaart
+              </button>
+              <button className={pub.settings.starter === 'random' ? 'on' : ''} onClick={() => send('settings', { starter: 'random' })} data-testid="begint-willekeurig">
+                🎲 Willekeurig
+              </button>
+            </div>
+            <div className="lbl">Emoji-reacties op de tv</div>
+            <div className="seg">
+              <button className={pub.settings.reactions ? 'on' : ''} onClick={() => send('settings', { reactions: true })} data-testid="reacties-aan">
+                Aan
+              </button>
+              <button className={!pub.settings.reactions ? 'on' : ''} onClick={() => send('settings', { reactions: false })} data-testid="reacties-uit">
+                Uit
+              </button>
+            </div>
+            <div style={{ height: 8 }} />
+            <button
+              className={`pbtn ${enough && !busy.start ? '' : 'dis'}`}
+              style={{ width: '100%', marginTop: 16 }}
+              disabled={!enough || busy.start}
+              onClick={() => send('start')}
+              data-testid="start"
+            >
+              {busy.start
+                ? 'Bezig…'
+                : enough
+                  ? `Start het spel (${pub.players.length} ${pub.settings.teams ? 'teams' : 'spelers'})`
+                  : `Wacht op minstens 2 ${pub.settings.teams ? 'teams' : 'spelers'}`}
             </button>
-            <button className={pub.settings.starter === 'random' ? 'on' : ''} onClick={() => send('settings', { starter: 'random' })} data-testid="begint-willekeurig">
-              🎲 Willekeurig
-            </button>
-          </div>
-          <div className="lbl">Emoji-reacties op de tv</div>
-          <div className="seg">
-            <button className={pub.settings.reactions ? 'on' : ''} onClick={() => send('settings', { reactions: true })} data-testid="reacties-aan">
-              Aan
-            </button>
-            <button className={!pub.settings.reactions ? 'on' : ''} onClick={() => send('settings', { reactions: false })} data-testid="reacties-uit">
-              Uit
-            </button>
-          </div>
-          <div style={{ height: 8 }} />
-          <button
-            className={`pbtn ${enough && !busy.start ? '' : 'dis'}`}
-            style={{ width: '100%', marginTop: 16 }}
-            disabled={!enough || busy.start}
-            onClick={() => send('start')}
-            data-testid="start"
-          >
-            {busy.start
-              ? 'Bezig…'
-              : enough
-                ? `Start het spel (${pub.players.length} ${pub.settings.teams ? 'teams' : 'spelers'})`
-                : `Wacht op minstens 2 ${pub.settings.teams ? 'teams' : 'spelers'}`}
-          </button>
-        </>
-      )}
-    </>
+          </>
+        )}
+      </div>
+    </Shell>
   );
 }
 
@@ -595,7 +767,27 @@ function explainPhone({ pub, me, send, busy, isHost }: { pub: PublicState; me: P
             </div>
           ))}
         </div>
-        {pub.settings.drinking && <DrinkRules pub={pub} />}
+        {pub.settings.drinking && (
+          <div style={{ marginTop: 18 }}>
+            <div className="ph1">🍺 Drankspel: {DRINK_LEVEL_NAMES[pub.settings.drinkLevel]}</div>
+            {pub.settings.teams && <div className="ph2">Heel je team drinkt het aantal dat er staat.</div>}
+            <div className="legend" data-testid="drank-uitleg">
+              {drinkRules(pub.settings.drinkLevel, lv).map((r) => (
+                <div key={r.label}>
+                  <span>{r.icon}</span>
+                  <span>
+                    {r.label}
+                    <small>{r.when}</small>
+                  </span>
+                  <span>{r.amount}</span>
+                </div>
+              ))}
+            </div>
+            <div className="ph2" style={{ marginTop: 12, color: 'var(--creme)', fontWeight: 700 }}>
+              Verliezer trekt een bak!
+            </div>
+          </div>
+        )}
         <div className="ph2" style={{ marginTop: 14 }}>
           Huisregel: <b style={{ color: 'var(--creme)' }}>Shazam = je bent af</b>. Speel gewoon in Safari of Chrome (niet op het beginscherm zetten).
         </div>
@@ -854,7 +1046,7 @@ function PhoneDrinkBanner({
   const list = drinking ? (pub.drinks ?? []).filter((d) => d.kind !== 'bak') : [];
   const forMe = list.filter(
     (d) =>
-      d.kind === 'all' ||
+      (d.kind === 'all' && (!d.playerIds || d.playerIds.includes(me.id))) ||
       (d.kind === 'drink' && d.playerId === me.id) ||
       (d.kind === 'give' && (d.playerId === me.id || d.targetId === me.id)),
   );
@@ -1239,22 +1431,76 @@ function CardPauseAct({ pub, isHost, send, busy, offset }: { pub: PublicState; i
   );
 }
 
-/** Onderbalk als het scherm op "Doorgaan" wacht: host krijgt de knop, de rest een wachtregel. */
-function ProceedAct({ pub, isHost, send, busy }: { pub: PublicState; isHost: boolean; send: Send; busy: Busy }) {
-  if (!isHost)
+/** Onderbalk als het scherm op "Doorgaan" wacht: host krijgt de knop (en open uitdeelknoppen), de rest een wachtregel. */
+function ProceedAct({ pub, meId, isHost, send, busy }: { pub: PublicState; meId: string; isHost: boolean; send: Send; busy: Busy }) {
+  const openGives = pub.settings.drinking ? (pub.drinks ?? []).filter((d) => d.kind === 'give' && !d.targetId) : [];
+  const blocked = openGives.length > 0;
+  const nameOf = (id: string | null | undefined) => pub.players.find((x) => x.id === id)?.name ?? '?';
+
+  if (!isHost) {
+    let waitText = `Wachten tot ${hostName(pub)} doorgaat…`;
+    if (blocked) {
+      if (openGives.some((d) => d.playerId === meId)) {
+        waitText = pub.settings.teams ? 'Het spel wacht op jullie' : 'Het spel wacht op jou';
+      } else {
+        const givers = [...new Set(openGives.map((d) => nameOf(d.playerId)))].join(' en ');
+        waitText = `Wachten tot ${givers} uitdeelt…`;
+      }
+    }
     return (
-      <button className="pbtn dis" data-testid="wacht-doorgaan">
-        Wachten tot {hostName(pub)} doorgaat…
+      <button className="pbtn dis" disabled data-testid="wacht-doorgaan">
+        {waitText}
       </button>
     );
+  }
+
+  // Is de host zelf de uitdeler, dan ziet hij alleen zijn eigen uitdeelblok bovenin, niet ook "Hardop gezegd?".
+  const hostOpenGives = openGives.filter((d) => d.playerId !== meId);
   return (
     <div className={pub.cardPause ? 'cpact' : ''} style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div className="ph2" style={{ marginTop: 0, textAlign: 'center' }}>
-        Iedereen klaar met drinken? Jij bepaalt wanneer het verder gaat.
-      </div>
-      <DrinkOverview pub={pub} />
-      <button className="pbtn" style={{ flex: '0 0 64px', fontSize: 22 }} onClick={() => send('proceed')} disabled={busy.proceed} data-testid="doorgaan">
-        Doorgaan ▶
+      {hostOpenGives.length > 0 ? (
+        hostOpenGives.map((d) => {
+          const targets = pub.players.filter((x) => x.id !== d.playerId);
+          return (
+            <div key={d.id} className="openg" data-testid="host-uitdelen">
+              <b>
+                👉 {nameOf(d.playerId)} deelt {sipWord(d.sips)} uit
+              </b>
+              <div className="pdrink-s">Hardop gezegd? Tik jij de naam aan.</div>
+              <div className="pgive-btns">
+                {targets.map((o) => (
+                  <button
+                    key={o.id}
+                    className="pgive-btn"
+                    onClick={() => send('giveSips', { drinkId: d.id, targetId: o.id })}
+                    data-testid={`host-geef-${o.name}`}
+                  >
+                    <Avatar p={o} all={pub.players} style={{ width: 28, height: 28, fontSize: 14 }} />
+                    <span>{o.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })
+      ) : (
+        <>
+          {!blocked && (
+            <div className="ph2" style={{ marginTop: 0, textAlign: 'center' }}>
+              Iedereen klaar met drinken? Jij bepaalt wanneer het verder gaat.
+            </div>
+          )}
+          <DrinkOverview pub={pub} />
+        </>
+      )}
+      <button
+        className={`pbtn ${blocked ? 'dis' : ''}`}
+        style={{ flex: '0 0 64px', fontSize: 22 }}
+        onClick={() => send('proceed')}
+        disabled={blocked || busy.proceed}
+        data-testid="doorgaan"
+      >
+        {blocked ? 'Eerst nog uitdelen' : 'Doorgaan ▶'}
       </button>
     </div>
   );
@@ -1324,7 +1570,7 @@ function useObjection({ pub, me, send, busy, isHost, offset }: { pub: PublicStat
     return {
       body: <JudgeResult pub={pub} me={me} send={send} />,
       act: pub.waitProceed ? (
-        <ProceedAct pub={pub} isHost={isHost} send={send} busy={busy} />
+        <ProceedAct pub={pub} meId={me.id} isHost={isHost} send={send} busy={busy} />
       ) : (
         <CardPauseAct pub={pub} isHost={isHost} send={send} busy={busy} offset={offset} />
       ),
@@ -1640,7 +1886,7 @@ function SipList({ pub, meId }: { pub: PublicState; meId: string }) {
     <div className="psips" data-testid="slokkenlijst">
       <h3>
         🍺 Slokken dit potje
-        {teams && <small>per teamlid: iedereen in het team drinkt mee</small>}
+        {teams && <small>zoveel nam ieder teamlid</small>}
       </h3>
       {sipRows(pub).map(({ player: p, sips, bak }) => (
         <div key={p.id} className={`psip ${p.id === meId ? 'me' : ''}`} data-testid={p.id === meId ? 'slokken-ik' : undefined}>
@@ -1896,8 +2142,7 @@ export default function PhoneApp() {
   let act: ReactNode = null;
   switch (p.phase) {
     case 'lobby':
-      body = <Waiting pub={p} me={me} send={ph.send} busy={ph.busy} isHost={isHost} />;
-      break;
+      return <Waiting pub={p} me={me} send={ph.send} busy={ph.busy} isHost={isHost} common={common} />;
     case 'explain': {
       const ex = explainPhone({ pub: p, me, send: ph.send, busy: ph.busy, isHost });
       body = ex.body;
@@ -1963,7 +2208,7 @@ export default function PhoneApp() {
     }
     case 'reveal':
       if (p.reveal && active) body = <Result pub={p} me={me} active={active} send={ph.send} />;
-      if (p.waitProceed) act = <ProceedAct pub={p} isHost={isHost} send={ph.send} busy={ph.busy} />;
+      if (p.waitProceed) act = <ProceedAct pub={p} meId={me.id} isHost={isHost} send={ph.send} busy={ph.busy} />;
       else if (p.cardPause) act = <CardPauseAct pub={p} isHost={isHost} send={ph.send} busy={ph.busy} offset={ph.offset} />;
       break;
     case 'objection':
@@ -1971,7 +2216,7 @@ export default function PhoneApp() {
       break;
     case 'standings':
       body = <StandingsPhone pub={p} me={me} send={ph.send} />;
-      act = p.waitProceed ? <ProceedAct pub={p} isHost={isHost} send={ph.send} busy={ph.busy} /> : reacts;
+      act = p.waitProceed ? <ProceedAct pub={p} meId={me.id} isHost={isHost} send={ph.send} busy={ph.busy} /> : reacts;
       break;
   }
 

@@ -3,7 +3,7 @@ import { useTvGame, type Issue } from './useTvGame';
 import { matchPointIds } from '../game/engine';
 import type { Card, GameState, Player } from '../game/types';
 import { awards as computeAwards, sipRows, toPublic, type PublicPlayer } from '../game/public';
-import { DRINK_LEVEL_NAMES, LEVEL_NAMES, LEVEL_TOKENS, TIMES, WATER_NOTE, drawIndex, drawProgress, drinkRules, estimateMinutes, formatMinutes, gapNeighbours } from '../game/rules';
+import { DRINK_LEVEL_NAMES, LEVEL_NAMES, LEVEL_TOKENS, TIMES, drawIndex, drawProgress, drinkRules, estimateMinutes, formatMinutes, gapNeighbours } from '../game/rules';
 import { Avatar, Chip, FitBox, FlipCard, Logo, MysteryCard, QrSvg, Ring, TvBigCard, TvCard, band, cardWidth } from '../ui/components';
 import { play as playSound } from '../audio/sfx';
 import { login, clientId } from '../spotify/auth';
@@ -110,7 +110,7 @@ function DrinkBar({ s, delayed, top, flow }: { s: GameState; delayed?: boolean; 
                     🍺 {teamLabel(target, withMembers)}: {sipTxt}!
                   </b>
                   <span>
-                    uitgedeeld door {who?.name ?? '?'}
+                    {who ? `uitgedeeld door ${who.name}` : d.reason}
                     {teams ? ' · heel het team drinkt!' : ''}
                   </span>
                 </div>
@@ -478,11 +478,6 @@ function Lobby({ s, room, lokaal }: { s: GameState; room: Room; lokaal: boolean 
               🍺 Drankspel: {DRINK_LEVEL_NAMES[s.settings.drinkLevel]}
             </div>
           )}
-          {s.settings.drinking && s.settings.drinkLevel === 'extreem' && (
-            <div className="pill water" data-testid="tv-water">
-              💧 {WATER_NOTE}
-            </div>
-          )}
           {s.settings.starter === 'random' && (
             <div className="pill" data-testid="tv-beginner">
               🎲 Wie begint: willekeurig
@@ -635,7 +630,6 @@ function Explain({ s, room, lokaal, onDone }: { s: GameState; room: Room; lokaal
             {drinking && (
               <div className="udlevel">
                 🍺 Drankspel: <b>{DRINK_LEVEL_NAMES[s.settings.drinkLevel]}</b>
-                {s.settings.drinkLevel === 'extreem' && <span data-testid="tv-water"> · 💧 {WATER_NOTE}</span>}
               </div>
             )}
           </div>
@@ -646,7 +640,8 @@ function Explain({ s, room, lokaal, onDone }: { s: GameState; room: Room; lokaal
                   <b>
                     {r.icon} {r.label}
                   </b>
-                  <span>{r.text}</span>
+                  <span>{r.amount}</span>
+                  <small>{r.when}</small>
                 </div>
               ))}
               <div className="udr bak">
@@ -1197,11 +1192,50 @@ interface HostActs {
   judge: (ok: boolean, target?: string) => void;
   confirm: () => void;
   proceed: () => void;
+  giveSips: (drinkId: string, targetId: string) => void;
 }
 
-/** Wacht op "Doorgaan" van de host (in de onderbalk, i.p.v. de tijdbalk); de tv heeft dezelfde knop als noodknop. */
+/** Wacht op "Doorgaan" van de host (in de onderbalk, i.p.v. de tijdbalk); de tv heeft dezelfde knop (en uitdeelknoppen) als noodknop. */
 function waitProceed(s: GameState, acts: HostActs): ReactNode | undefined {
   if (!s.waitProceed) return undefined;
+  const openGives = s.settings.drinking ? (s.drinks ?? []).filter((d) => d.kind === 'give' && !d.targetId) : [];
+  if (openGives.length > 0) {
+    const pubPlayers = toPublic(s).players;
+    return (
+      <div className="waithost tvgive" data-testid="tv-wacht-doorgaan">
+        <div className="tvgive-list">
+          {openGives.map((d) => {
+            const giver = nm(s, d.playerId);
+            const sipTxt = `${d.sips} ${d.sips === 1 ? 'slok' : 'slokken'}`;
+            const targets = pubPlayers.filter((x) => x.id !== d.playerId);
+            return (
+              <div key={d.id} className="tvgive-row" data-testid="tv-uitdelen">
+                <span className="tvgive-lbl">
+                  👉 {giver?.name ?? '?'} deelt {sipTxt} uit aan:
+                </span>
+                <div className="tvgive-btns">
+                  {targets.map((o) => (
+                    <button
+                      key={o.id}
+                      className="tvgive-btn"
+                      onClick={() => acts.giveSips(d.id, o.id)}
+                      data-testid={`tv-geef-${o.name}`}
+                    >
+                      <Avatar p={o} all={pubPlayers} style={{ width: 28, height: 28, fontSize: 14 }} />
+                      <span>{o.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <button className="btn-tv sec tvclick" disabled data-testid="tv-doorgaan">
+          Eerst nog uitdelen
+        </button>
+      </div>
+    );
+  }
   const host = nm(s, s.hostId);
   return (
     <div className="waithost" data-testid="tv-wacht-doorgaan">
@@ -1561,7 +1595,7 @@ function Overview({ s }: { s: GameState }) {
         {drinking && (
           <div className="siplist" data-testid="tv-slokkenlijst">
             <h3>
-              🍺 Slokken{teams && <small>per teamlid (iedereen drinkt mee)</small>}
+              🍺 Slokken{teams && <small>zoveel nam ieder teamlid</small>}
             </h3>
             {sips.map(({ player: p, sips: n, bak }) => (
               <div key={p.id} className={`siprow ${bak ? 'bak' : ''}`}>
@@ -1843,7 +1877,7 @@ export default function TvApp() {
     );
   }
 
-  const acts: HostActs = { judge: g.judge, confirm: g.confirmJudge, proceed: g.proceed };
+  const acts: HostActs = { judge: g.judge, confirm: g.confirmJudge, proceed: g.proceed, giveSips: g.giveSips };
   const winnerFor = s.phase === 'winner' ? Date.now() - s.phaseStartedAt : 0;
   const overview = s.phase === 'winner' && winnerFor > 8000 * tempo(s);
   let screen: ReactNode;

@@ -102,6 +102,7 @@ export interface Settings {
 }
 
 export type DrinkKind = 'drink' | 'give' | 'all' | 'bak';
+export type DrinkScope = 'place' | 'steal' | 'claim' | 'perfect' | 'standings';
 
 export interface DrinkAction {
   id: string;
@@ -114,6 +115,10 @@ export interface DrinkAction {
   reason: string;
   /** Bij 'give': aan wie de slokken zijn uitgedeeld (null = nog te kiezen). */
   targetId?: string | null;
+  /** Waar deze straf vandaan komt (voor exact terugdraaien bij omdraaien). */
+  scope?: DrinkScope;
+  /** Bij 'all': voor wie "iedereen" gold (zodat late instappers nooit meedoen). */
+  playerIds?: string[];
 }
 
 export interface StealClaim {
@@ -210,6 +215,10 @@ export interface Reveal {
   steals: StealResult[];
   stolenBy: string | null;
   claim: boolean;
+  /** Original: was titel + artiest goedgekeurd (voor omdraaien in de tussenstand)? */
+  claimOk?: boolean | null;
+  /** Aan wie de perfecte beurt is uitgedeeld (zodat 2× omdraaien gelijk blijft). */
+  perfectTo?: string | null;
   flipped: boolean;
   guesses: GuessResult[];
 }
@@ -284,6 +293,10 @@ export interface GameState {
   reclaims: Reclaim[];
   /** Drankspel: actieve drankmeldingen voor de huidige fase (tv + telefoon). */
   drinks: DrinkAction[];
+  /** Drankspel: straffen van de laatste beurt die bij de tussenstand uit beeld gingen. */
+  turnDrinks: DrinkAction[];
+  /** Wie er meedeed toen de beurt onthuld werd / de tussenstand begon. */
+  drinkers: { turn: string[]; standings: string[] };
 }
 
 // ---------- events (alles met tv-tijd `now`) ----------
@@ -355,6 +368,7 @@ export type GameEvent =
   | (Base & { type: 'tvJudge'; ok: boolean; target?: string })
   | (Base & { type: 'tvConfirmJudge' })
   | (Base & { type: 'tvProceed' })
+  | (Base & { type: 'tvGiveSips'; drinkId: string; targetId: string })
   /** Spotify weg / weer terug: de tv pauzeert het spel zelf. */
   | (Base & { type: 'systemPause'; on: boolean });
 

@@ -282,6 +282,9 @@ for (const teams of [false, true]) {
     await tv.waitForTimeout(11_000);
     expect(await tvState(tv)).toMatchObject({ phase: 'reveal', cardPause: true, waitProceed: true, deadline: null });
     await expect(tv.getByTestId('tv-groot-kaartje')).toBeVisible();
+    // Ronde 04 (B1/B3): eerst uitdelen, hier met de noodknop op de tv; dan pas mag Doorgaan.
+    await expect(tv.getByTestId('tv-doorgaan')).toBeDisabled();
+    await tv.locator('[data-testid^="tv-geef-"]').first().click();
     // B2: na Doorgaan meteen de volgende beurt.
     await tv.getByTestId('tv-doorgaan').click();
     await expect.poll(async () => (await tvState(tv)).phase, { timeout: 1500 }).toBe('turnStart');

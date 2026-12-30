@@ -5,7 +5,7 @@ Online muziektijdlijn-feestspel voor 2–10 spelers. De pc aan de tv is het bord
 - Live: https://tune-timeline.vercel.app (tv: `/tv`, meedoen: `/speel`)
 - Ontwerp en voorbereiding: [`docs/`](docs/) — bron van waarheid is `docs/concept-v2/CONCEPT.md`, het uiterlijk staat in `docs/concept-v2/mockups/index.html`.
 
-## Stand: fase 3 + ronde 01 + ronde 02 + ronde 03 (pauze met groot kaartje)
+## Stand: fase 3 + ronde 01 t/m ronde 04 (slokken kloppen altijd, naam aanpassen in de lobby)
 
 Werkt:
 - **Fase 1, kernspel:** lobby met QR-code en code, startkaarten (uniek jaar 1960–2015; de oudste begint, of de tv loot, zie ronde 02), beurtstart, nummer speelt, live plaatsen, vastzetten, onthulling, tussenstand, winnaar, "Nog een potje". Telefoons herverbinden; de tv bewaart het spel ("Muziek hervatten"). Nummer speelt niet → ander nummer.
@@ -44,6 +44,14 @@ Werkt:
 - **Titel + artiest:** eerst het oordeel van de host, daarna dezelfde pauze. Tussenstand en winnaar komen pas na de pauze.
 - Hostpauze: de resterende tijd loopt daarna verder. Tv herladen: het kaartje blijft en de 10 s beginnen opnieuw.
 
+### Ronde 04: slokken kloppen altijd en naam aanpassen in de lobby (`docs/r04-1-eisen.md`)
+
+- **Naam, teamleden en kleur aanpassen in de lobby:** bij je eigen regel staat de knop **Aanpassen**. Zonder teams wijzig je naam en kleur; met teams ook de teamleden (inclusief volledig leegmaken). Lege of al gekozen namen worden geweigerd (hoofdletter-ongevoelig), bezette kleuren zijn doorgestreept. Aanpassen kan alleen in de lobby (ook na "Terug naar lobby"); instappen blijft werken zoals voorheen.
+- **Eerst uitdelen, dan pas doorgaan:** zolang er nog slokken uitgedeeld moeten worden, blijft **Doorgaan** grijs ("Eerst nog uitdelen") op telefoon en tv; ook zelf verstuurde `proceed`/`tvProceed`-acties worden genegeerd. Naast de uitdeler zelf kan ook de host aantikken ("Hardop gezegd? Tik jij de naam aan.") en heeft de tv dezelfde namen als noodknop (`tvGiveSips`). De eerste tik telt. Met precies 2 spelers of teams gaan uitdeel-slokken direct vanzelf naar de ander.
+- **Omdraaien past slokken en telling aan:** bij `flipVerdict` en `flipClaim` (ook in de tussenstand) worden oude straffen exact van de teller gehaald en nieuwe opgeteld; twee keer omdraaien geeft exact dezelfde teller. Late instappers worden niet geraakt door straffen van vóór hun komst. Leidt omdraaien in de tussenstand tot de winnende kaart, dan vervalt de tussenstandstraf en gaat het spel naar de winnaar.
+- **Duidelijkere uitleg en eindlijst:** "Water of overslaan mag altijd" is overal verwijderd. Het uitleg-scherm op telefoon en tv toont alle straffen met voorwaarde en aantal voor het gekozen spel- en drankniveau. Bij teams zegt de eindlijst "zoveel nam ieder teamlid".
+- **Verificatie:** 210 willekeurige potjes in `src/game/__tests__/r04.test.ts` en 4 volledige browserpotjes in `e2e/r04.spec.ts` (met onafhankelijke telling vanaf het scherm) draaien met 0 slokverschillen. Ontwerp: `docs/ontwerp/r04-ontwerp.html`.
+
 Keuzes die ik zelf maakte (staan niet letterlijk in CONCEPT): late instappers krijgen de start-tokens van het gekozen niveau; in Expert mag een steler ook op de plek van de actieve speler (net als in Pro) en moet een steler ook een jaar kiezen; als een kandidaat-steler in Pro/Expert wordt afgekeurd, gaat de kaart weg (geen tweede stemronde).
 
 Niet zelf te testen (alleen met nep-speler en browsertabbladen): echte Spotify-weergave (SDK, fade-in/-out, de terugvaloptie met de echte Spotify-app, een echt verlopen token), echte telefoons (iPhone/Android, trillen, wake lock, vergrendelen) en wifi/4G-wissels. Zie het testplan in `docs/04-prompt-claude-code.md` hoofdstuk 8.
@@ -69,12 +77,12 @@ Opent je browser om in te loggen bij Spotify (alleen je playlists lezen), haalt 
 ```bash
 npm run build                # typecheck + productiebouw
 npm test                     # spelregels, Spotify-token en jaarbepaling (Vitest)
-npm run e2e                  # schermtests met Playwright: game, tokens, layout (10 spelers), phase3, r01, r02 en r03 (nep-speler)
+npm run e2e                  # schermtests met Playwright: game, tokens, layout (10 spelers), phase3, r01, r02, r03 en r04 (nep-speler)
 RUN_SUPABASE=1 npm run e2e   # ook een test via het echte Supabase Realtime-kanaal
 PW_BASE=https://tune-timeline.vercel.app RUN_SUPABASE=1 npx playwright test e2e/supabase.spec.ts  # tegen de live site
 ```
 
-Screenshots van de schermtests komen in `test-results/screens/` (Playwright maakt die map bij elke run leeg); die van ronde 01, 02 en 03 in `docs/screenshots/r01/`, `r02/` en `r03/`.
+Screenshots van de schermtests komen in `test-results/screens/` (Playwright maakt die map bij elke run leeg); die van ronde 01 t/m 04 in `docs/screenshots/r01/` t/m `r04/`.
 
 Testhulp met de nep-speler (`/tv?nep=1&net=lokaal`): in de console van de tv `__tt()` (status), `__ttSet(status)`, `__ttDispatch(event)` (bv. `{type:'tvProceed', now: Date.now()}`), `__ttSpotify('weg', 3)` (Spotify valt weg, 3 mislukte pogingen) en `__ttSpotify('auth')` (inlog verlopen). Ronde 01 lokaal proberen: zet in de lobby Drankspel aan, laat iemand "Ik noem titel + artiest" aanzetten en kijk op het tabblad van de host (de eerste speler).
 
