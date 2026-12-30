@@ -1,0 +1,11 @@
+# Rapport ronde 04: slokken kloppen altijd, naam aanpassen in de lobby
+
+**Branch:** r04-slokken-en-naam (gepusht, niet gemerged) · **Laatste commit:** *(in uitvoering)* · **Status:** in uitvoering
+
+## Voortgangslogboek
+- [x] Stap 1: Spelmotor uitdelen blokkeren, host/tv laten aantikken, 2-spelers auto-toewijzen, `removePlayer` tijdens groot kaartje, en `migrate`.
+- [ ] Stap 2: Spelmotor `flipVerdict` en `flipClaim` volgens de vaste regel.
+- [ ] Stap 3: Spelmotor naam, teamleden en kleur aanpassen in de lobby.
+- [ ] Stap 4: Regels en uitleg zonder `WATER_NOTE`.
+- [ ] Stap 5: Telefoon- en tv-schermen + CSS volgens ontwerp.
+- [ ] Stap 6: Simulatie (200+ potjes), e2e-tests en browsercheck.
